@@ -52,7 +52,8 @@ body { color: #18384f; background: #f3f7fa; }
 h1 { font-size: clamp(1.75rem,3vw,2.2rem); font-weight: 750; margin: .38rem 0 .55rem; letter-spacing:.04em; }
 .start p { margin:0; color:var(--muted); line-height:1.7; }
 .privacy { color: #126258; font-size: .86rem; padding: .58rem .78rem; background: #e3f4f0; border-radius: 8px; display:flex; gap:8px; align-items:center; }
-.start svg { width: 1.32em; height:1.32em; stroke:currentColor; stroke-linejoin:round; stroke-linecap:round; fill:none; stroke-width:1.7; }
+/* 僅調整圖示，保留 Plotly 設定的圖表尺寸與顏色。 */
+.privacy > svg, .route-icon > svg { width: 1.32em; height:1.32em; stroke:currentColor; stroke-linejoin:round; stroke-linecap:round; fill:none; stroke-width:1.7; }
 .workbench { display:grid; grid-template-columns: 42fr 58fr; gap:24px; }
 .start h2 { font-size:1.12rem; font-weight:700; margin:0; }
 .routes { display:flex; flex-direction:column; justify-content:space-between; gap:11px; }
@@ -75,6 +76,7 @@ h1 { font-size: clamp(1.75rem,3vw,2.2rem); font-weight: 750; margin: .38rem 0 .5
 #home_summary { min-height:38px; font-size:.86rem; color:var(--muted); }
 #home_summary b { color:var(--fs-navy); font-size:1.6rem; margin: 0 7px; font-variant-numeric:tabular-nums; }
 #home_plot { height:224px; }
+#home_plot > .plot-container { height:100%; }
 .example-foot { border-top:1px solid var(--rule); padding-top:14px; font-size:.91rem; }
 .example-foot button { margin-top:13px; font-size:.93rem; }
 .resources { margin-top:22px; }
