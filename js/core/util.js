@@ -248,16 +248,16 @@
   U.glmBinom = function (X, y) {
     const n = y.length; let eta = new Float64Array(n), mu = new Float64Array(n);
     for (let i = 0; i < n; i++) { mu[i] = (y[i] + 0.5) / 2; eta[i] = Math.log(mu[i] / (1 - mu[i])); }
-    let f = null, dev = Infinity;
+    let f = null, dev = Infinity, converged = false;
     const devf = () => { let d = 0; for (let i = 0; i < n; i++) { const m = Math.min(1 - 1e-15, Math.max(1e-15, mu[i])); d += -2 * (y[i] ? Math.log(m) : Math.log(1 - m)); } return d; };
     for (let it = 0; it < 50; it++) {
       const w = new Float64Array(n), z = new Float64Array(n);
       for (let i = 0; i < n; i++) { const v = Math.max(mu[i] * (1 - mu[i]), 1e-10); w[i] = v; z[i] = eta[i] + (y[i] - mu[i]) / v; }
       f = U.wls(X, Array.from(z), Array.from(w));
       for (let i = 0; i < n; i++) { let s = 0; for (let j = 0; j < f.keep.length; j++) s += X[i][f.keep[j]] * f.coef[f.keep[j]]; eta[i] = s; mu[i] = 1 / (1 + Math.exp(-s)); }
-      const nd = devf(); if (Math.abs(nd - dev) / (Math.abs(nd) + 0.1) < 1e-8) { dev = nd; break; } dev = nd;
+      const nd = devf(); if (Math.abs(nd - dev) / (Math.abs(nd) + 0.1) < 1e-8) { dev = nd; converged = true; break; } dev = nd;
     }
-    return { coef: f.coef, keep: f.keep, rank: f.rank, vcov: f.XtXi.map(r => Array.from(r)), deviance: dev, aic: dev + 2 * f.rank, fitted: mu, n };
+    return { coef: f.coef, keep: f.keep, rank: f.rank, vcov: f.XtXi.map(r => Array.from(r)), converged, deviance: dev, aic: dev + 2 * f.rank, fitted: mu, n };
   };
 
   /** 多變量常態抽樣：回傳 nsim × p */
@@ -298,15 +298,22 @@
       else if (ch === '\n' || ch === '\r') { if (ch === '\r' && text[i + 1] === '\n') i++; row.push(cur); cur = ''; if (row.length > 1 || row[0] !== '') rows.push(row); row = []; }
       else cur += ch;
     }
+    if (q) throw new Error('CSV 有未閉合的雙引號，請檢查檔案格式。');
     if (cur !== '' || row.length) { row.push(cur); rows.push(row); }
     return U.rowsToTable(rows);
   };
   U.rowsToTable = function (rows) {
-    const head = rows[0].map(h => String(h).trim());
+    if (rows.length < 2) throw new Error('請提供欄名及至少一列資料。');
+    const head = rows[0].map(h => String(h ?? '').trim());
+    if (!head.length || head.some(h => !h || h === '__proto__' || h === '.cpue')) throw new Error('欄名不可空白或使用保留名稱。');
+    const dup = head.find((h, i) => head.indexOf(h) !== i);
+    if (dup) throw new Error('欄名重複，請重新命名「' + dup + '」。');
+    const bad = rows.findIndex(row => row.length !== head.length);
+    if (bad >= 0) throw new Error('第 ' + (bad + 1) + ' 列欄數與標題不符，請檢查逗號與缺值欄位。');
     const cols = {}; head.forEach(h => cols[h] = []);
     for (let r = 1; r < rows.length; r++) head.forEach((h, j) => {
       let v = rows[r][j]; if (v === undefined || v === null) v = ''; v = String(v).trim();
-      cols[h].push(v === '' || v === 'NA' ? null : v);
+      cols[h].push(v === '' || /^NA$/i.test(v) ? null : v);
     });
     const numeric = {};
     head.forEach(h => {
@@ -316,5 +323,50 @@
     });
     return { names: head, cols, numeric, n: rows.length - 1 };
   };
+  // 每次遞推代表完整的一年，不得略過缺年，亦不可將缺報量轉成零。
+  U.checkCatch = function (years, C, minimum) {
+    if (years.length !== C.length) throw new Error('年份與漁獲量筆數不一致。');
+    years.forEach((y, i) => {
+      if (!Number.isSafeInteger(y) || y <= 0) throw new Error('第 ' + (i + 1) + ' 筆年別缺漏或非正整數。');
+      if (i && y === years[i - 1]) throw new Error(y + ' 年重複，請確認單位與範圍後彙整為每年一筆。');
+      if (i && y < years[i - 1]) throw new Error('請依年份遞增排列。');
+      if (i && y !== years[i - 1] + 1) throw new Error('缺少 ' + (years[i - 1] + 1) + ' 年資料，請確認完整的連續年漁獲量。');
+      if (!Number.isFinite(C[i]) || C[i] < 0) throw new Error(y + ' 年漁獲量缺漏或無效。僅在確認無漁獲時填 0。');
+    });
+    if (years.length < minimum) throw new Error('漁獲量時間序列至少需要 ' + minimum + ' 年。');
+    if (!(U.max(C) > 0)) throw new Error('漁獲量均為零，無法估計生產量。');
+  };
+  U.annualData = function (tab, yc, cc, minimum) {
+    if (!yc || !cc || yc === cc) throw new Error('請分別指定年份與漁獲量欄。');
+    const ord = tab.cols[yc].map((y, i) => {
+      if (!Number.isSafeInteger(y) || y <= 0) throw new Error('第 ' + (i + 2) + ' 列年別無效，請填入整數年份。');
+      return i;
+    }).sort((a, b) => tab.cols[yc][a] - tab.cols[yc][b]);
+    const pick = col => ord.map(i => tab.cols[col][i]);
+    const year = pick(yc), C = pick(cc);
+    U.checkCatch(year, C, minimum);
+    return { year, catch: C, pick };
+  };
+  U.rangeCheck = function (ab, label, max) {
+    if (!ab || ab.length !== 2 || !ab.every(Number.isFinite) || ab[0] < 0 || (!max && !ab[0]) || ab[1] <= ab[0] || (max && ab[1] > max))
+      throw new Error(label + ' 範圍錯誤，請確認' + (max ? '介於 0 與 ' + max : '皆為正數') + '，且上限大於下限。');
+  };
+  // 由配對抽樣計算聯合比例，臨界值歸於達標一側。
+  U.kobeProb = function (bb, hh) {
+    const counts = { green: 0, yellow: 0, orange: 0, red: 0 };
+    let n = 0;
+    bb.forEach((b, i) => {
+      const h = hh[i];
+      if (!Number.isFinite(b) || !Number.isFinite(h)) return;
+      counts[b >= 1 ? (h <= 1 ? 'green' : 'orange') : (h <= 1 ? 'yellow' : 'red')]++;
+      n++;
+    });
+    if (!n) throw new Error('沒有可判讀的配對抽樣。');
+    for (const key of Object.keys(counts)) counts[key] /= n;
+    return { ...counts, n, pB: counts.green + counts.orange, pF: counts.green + counts.yellow };
+  };
+  U.pctLabel = v => (v >= 0 ? '+' : '') + U.signif(100 * v, 10) + '%';
+  U.twDate = () => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Taipei' }).format(new Date());
+
   U.numericCols = t => t.names.filter(h => t.numeric[h]);
 })(typeof self !== 'undefined' ? self : globalThis);

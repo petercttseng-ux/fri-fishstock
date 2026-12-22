@@ -32,23 +32,39 @@
 
   /**
    * @param o { years, catch, indices: {name: [..]}, se: {name: [..]} | null, model,
-   *            rDist: 'range'|'lnorm', rPrior: [a,b], kPrior: [mean, CV] | null, psiPrior: [mean, CV] }
+   *            rDist: 'range'|'lnorm', rPrior: [a,b], kPrior: [median, CV] | null, psiPrior: [median, CV] }
    */
   S.prepare = function (o) {
     const N = o.years.length, names = Object.keys(o.indices), nI = names.length;
-    if (N < 5) throw new Error('時間序列太短。');
+    U.checkCatch(o.years, o.catch, 5);
     if (!nI) throw new Error('請至少選擇一個豐度指標。');
-    const C = o.catch.map(Number);
-    if (C.some(v => !Number.isFinite(v) || v < 0)) throw new Error('漁獲量含缺值或負值，JABBA 架構需完整之年漁獲量。');
-    const I = names.map(nm => o.indices[nm].map(v => (v === null || !(v > 0)) ? NaN : v));
+    if (o.model && !['Schaefer','Fox','Pella'].includes(o.model)) throw new Error('無效的剩餘生產量模型。');
+    const positivePair = (x, label) => {
+      if (!x || x.length !== 2 || !x.every(v => Number.isFinite(v) && v > 0))
+        throw new Error(label + ' 的先驗參數均須為正數。');
+    };
+    if (o.rDist === 'range') U.rangeCheck(o.rPrior, 'r');
+    else positivePair(o.rPrior, 'r');
+    if (o.kPrior) positivePair(o.kPrior, 'K');
+    if (o.psiPrior) positivePair(o.psiPrior, '起始 B/K');
+    const C = o.catch.slice();
+    const I = names.map(nm => {
+      if (o.indices[nm].length !== N) throw new Error('指標「' + nm + '」筆數與年份不符。');
+      return o.indices[nm].map((v, t) => {
+        if (v === null || Number.isNaN(v)) return NaN;
+        if (!Number.isFinite(v) || v <= 0) throw new Error(o.years[t] + ' 年「' + nm + '」須為正值。未觀測請填 NA，零漁獲請先進行 CPUE 標準化。');
+        return v;
+      });
+    });
     const hasSE = !!o.se;
-    const fixed = hasSE ? 0.001 : 0.1;
-    const SE2 = names.map((nm, i) => o.years.map((_, t) => {
-      if (!hasSE) return fixed * fixed;
-      const s = o.se[nm] ? o.se[nm][t] : null;
-      return Math.pow(Number.isFinite(s) && s !== null ? s : 0.3, 2) + fixed * fixed;
+    const SE2 = names.map((nm, i) => o.years.map((year, t) => {
+      if (!hasSE) return 0.1 ** 2;
+      const s = o.se[nm]?.[t];
+      if (!Number.isFinite(I[i][t])) return 0;
+      if (!Number.isFinite(s) || s < 0) throw new Error(year + ' 年「' + nm + '」缺少有效的 log SE，請補齊標準誤或改用固定 CV。');
+      return s * s + 0.001 ** 2;
     }));
-    I.forEach((col, i) => { if (col.filter(Number.isFinite).length < 3) throw new Error(`指標「${names[i]}」有效觀測值少於 3 筆。`); });
+    I.forEach((col, i) => { if (col.filter(Number.isFinite).length < 3) throw new Error('指標「' + names[i] + '」有效觀測值少於 3 筆。'); });
     const maxC = U.max(C);
     let lr, sdr;
     if (o.rDist === 'range') { lr = (Math.log(o.rPrior[0]) + Math.log(o.rPrior[1])) / 2; sdr = Math.abs(lr - Math.log(o.rPrior[0])) / 2; }
@@ -58,7 +74,7 @@
     const psi = o.psiPrior || [0.9, 0.25];
     return { years: o.years.slice(), N, C, I, SE2, names, nI, m: S.shapeFor(o.model || 'Schaefer'), model: o.model || 'Schaefer',
              prior: { lK, sdK, lr, sdr, lpsi: Math.log(psi[0]), sdpsi: Math.sqrt(Math.log(psi[1] * psi[1] + 1)),
-                      Kmean: kp[0], Kcv: kp[1], rRaw: o.rPrior, rDist: o.rDist, psiRaw: psi, igamma: [4, 0.01], tgamma: [0.001, 0.001] },
+                      Kmedian: kp[0], Kcv: kp[1], rRaw: o.rPrior, rDist: o.rDist, psiRaw: psi, igamma: [4, 0.01], tgamma: [0.001, 0.001] },
              hasSE };
   };
 
@@ -264,12 +280,14 @@
     // 無觀測年份之指標預測（回溯分析 MASE 用）
     const ihat = D.names.map((nm, i) => D.years.map((_, t) => U.median(draws.map(d => Math.exp(d.lq[i]) * d.P[t] * d.K))));
     const npar = 5 + 2 * nI, DF = Nobs - npar;
-    const stats = { N: Nobs, p: npar, DF, SDNR: U.round(Math.sqrt(ssst / (Nobs - 1)), 2), RMSE: U.round(100 * Math.sqrt(ssr / DF), 1) };
+    const stats = { N: Nobs, p: npar, DF, SDNR: U.round(Math.sqrt(ssst / (Nobs - 1)), 2), RMSE: DF > 0 ? U.round(100 * Math.sqrt(ssr / DF), 1) : null };
     // 收斂
     const conv = ['K', 'r'].map(nm => {
-      const stack = U.flat(chains.map(c => c.draws.map(d => Math.log(d[nm]))));
-      const g = S.geweke(stack), h = S.heidel(stack), rh = S.rhat(chains.map(c => c.draws.map(d => Math.log(d[nm]))));
-      return { name: nm, mu: U.median(nm === 'K' ? K : r), geweke: g.p, heidel: h.p, rhat: rh };
+      // 單鏈檢定不可把多條鏈首尾相接。保留各鏈結果，摘要取最小 p。
+      const series = chains.map(c => c.draws.map(d => Math.log(d[nm])));
+      const byChain = series.map(x => ({ geweke: S.geweke(x).p, heidel: S.heidel(x).p }));
+      const rh = S.rhat(series), minP = k => Math.min(...byChain.map(x => x[k]));
+      return { name: nm, mu: U.median(nm === 'K' ? K : r), geweke: minP('geweke'), heidel: minP('heidel'), rhat: rh, byChain };
     });
     return { yr: D.years.slice(), catch: D.C.slice(), names: D.names, m, model: D.model, timeseries: ts, estimates: est,
              kobe: { stock: bbLast, harvest: ffLast }, resid, ihat, stats, conv, nDraws: draws.length, mcmc: mc,
@@ -280,7 +298,10 @@
   /** 單一鏈（供 Web Worker 平行執行） */
   /** 保存之事後抽樣總數上限約 20,000 組（避免長鏈耗盡瀏覽器記憶體），超過時自動加大抽稀間隔 */
   S.effectiveMC = function (mc) {
-    const nc = mc.nc || 1, keep = Math.ceil((mc.ni - mc.nb) / mc.nt) * nc;
+    if (![mc.ni, mc.nb, mc.nt, mc.nc].every(Number.isSafeInteger) || mc.nc < 1 || mc.nc > 4 ||
+        mc.nt < 1 || mc.nb < 0 || mc.ni <= mc.nb || Math.ceil((mc.ni - mc.nb) / mc.nt) < 100)
+      throw new Error('請確認 MCMC 整數設定，每條鏈燒入與抽稀後至少須保留 100 組。');
+    const nc = mc.nc, keep = Math.ceil((mc.ni - mc.nb) / mc.nt) * nc;
     return keep <= 20000 ? mc : Object.assign({}, mc, { nt: Math.ceil((mc.ni - mc.nb) * nc / 20000), ntUser: mc.nt });
   };
   S.chain = function (o, mc, c, initFrom, onProgress) {
@@ -304,11 +325,28 @@
     for (let c = 0; c < mc.nc; c++) chains.push(S.chain(o, mc, c, initFrom, p => onProgress && onProgress((c + p) / mc.nc)));
     return S.fromChains(o, mc, chains);
   };
-  /** 回溯分析用之輸入：移除最後 p 年之指標觀測值 */
+  /** 在每個截點重建歷史資料與預設先驗，避免未來漁獲及其軌跡懲罰影響配適。 */
   S.peelInput = function (o, p) {
-    const oo = JSON.parse(JSON.stringify(o));
-    Object.keys(oo.indices).forEach(nm => { const v = oo.indices[nm]; for (let t = v.length - p; t < v.length; t++) v[t] = null; });
-    return oo;
+    const n = o.years.length - p;
+    if (!Number.isInteger(p) || p < 1 || n < 5) throw new Error('每次回溯須保留至少 5 年漁獲及各指標 3 筆觀測，請減少回溯年數。');
+    const trim = obj => Object.fromEntries(Object.entries(obj).map(([nm, x]) => [nm, x.slice(0, n)]));
+    const indices = trim(o.indices);
+    for (const [nm, x] of Object.entries(indices)) {
+      if (x.filter(v => v > 0).length < 3) throw new Error('回溯 ' + p + ' 年後「' + nm + '」不足 3 筆觀測，請減少回溯年數。');
+    }
+    return { ...o, years: o.years.slice(0, n), catch: o.catch.slice(0, n), indices, se: o.se ? trim(o.se) : null };
+  };
+  S.runPeel = function (o, p, onProgress) {
+    const f = S.run(S.peelInput(o, p), { ...S.quickMC, seed: p * 113 }, onProgress);
+    const rng = U.rng(7000 + p), t = f.yr.length - 1;
+    // 使用截點年漁獲，做下一年 qB 的一步預測（含過程誤差）。
+    const Bnext = f._draws.map(d => {
+      const x = d.P[t], g = d.r / (f.m - 1) * x * (1 - Math.pow(x, f.m - 1));
+      return d.K * Math.max(x + g - f.catch[t] / d.K, 0.001) * Math.exp(rng.norm() * Math.sqrt(d.s2));
+    });
+    f.ihat.forEach((row, i) => row.push(U.median(f._draws.map((d, j) => Math.exp(d.lq[i]) * Bnext[j]))));
+    f.peel = p;
+    return S.slim(f);
   };
   S.quickMC = { ni: 15000, nb: 3000, nt: 3, nc: 2 };     // 快速試算（JABBA quickmcmc 為 8000/2000/2/2；本抽樣器每疊代成本較低，故加長以確保收斂）
 
@@ -332,8 +370,7 @@
   S.hindcast = function (fit, peels, onProgress) {
     const out = [fit];
     peels.forEach((p, k) => {
-      const f = S.run(S.peelInput(fit.input, p), S.quickMC, q => onProgress && onProgress((k + q) / peels.length), fit.final);
-      f.peel = p; out.push(f);
+      out.push(S.runPeel(fit.input, p, q => onProgress && onProgress((k + q) / peels.length)));
     });
     return out;
   };
@@ -342,35 +379,30 @@
   S.mohnsRho = function (hc) {
     const ref = hc[0], N = ref.yr.length, res = {};
     ['BBmsy', 'FFmsy'].forEach(q => {
-      const v = hc.slice(1).map(h => { const t = N - 1 - h.peel; const xp = h.timeseries[q][t].mu, xr = ref.timeseries[q][t].mu; return (xp - xr) / xr; });
+      const v = hc.slice(1).map(h => { const t = N - 1 - h.peel; const xp = h.timeseries[q][t].mu, xr = ref.timeseries[q][t].mu; return xr > 0 ? (xp - xr) / xr : NaN; }).filter(Number.isFinite);
       res[q] = U.mean(v);
     });
     return res;
   };
   S.mase = function (hc) {
-    const ref = hc[0], N = ref.yr.length, D = ref._D, peels = hc.slice(1).map(h => h.peel);
-    const maxp = U.max(peels);
+    const ref = hc[0], N = ref.yr.length, D = ref._D;
     const rows = []; let allP = [], allN = [];
     D.names.forEach((nm, i) => {
       const obs = D.I[i];
-      const evalT = []; for (let t = N - 1 - maxp; t < N; t++) evalT.push(t);          // 評估年（含基準年）
-      const obsE = evalT.map(t => obs[t]);
-      if (obsE.filter(Number.isFinite).length < 2) { rows.push({ Index: nm, MASE: NaN, n: 0 }); return; }
       const pred = [], naive = [];
       hc.slice(1).forEach(h => {
-        const t = N - h.peel;                       // 該次回溯之下一年（一步預測）
-        if (t < N && Number.isFinite(obs[t])) {
-          pred.push(Math.log(h.ihat[i][t]) - Math.log(obs[t]));
-          let tp = t - 1; while (tp >= 0 && !Number.isFinite(obs[tp])) tp--;
-          if (tp >= 0) naive.push(Math.log(obs[tp]) - Math.log(obs[t]));
+        const t = N - h.peel;
+        if (t > 0 && obs[t] > 0 && obs[t - 1] > 0 && h.ihat[i][t] > 0) {
+          pred.push(Math.abs(Math.log(h.ihat[i][t] / obs[t])));
+          naive.push(Math.abs(Math.log(obs[t - 1] / obs[t])));
         }
       });
-      const k = Math.min(pred.length, naive.length); if (!k) { rows.push({ Index: nm, MASE: NaN, n: 0 }); return; }
-      const mp = U.mean(pred.slice(0, k).map(Math.abs)), mn = U.mean(naive.slice(0, k).map(Math.abs));
-      rows.push({ Index: nm, MASE: mp / mn, n: k }); allP = allP.concat(pred.slice(0, k)); allN = allN.concat(naive.slice(0, k));
+      const den = U.sum(naive);
+      rows.push({ Index: nm, MASE: den > 0 ? U.sum(pred) / den : null, n: pred.length });
+      allP = allP.concat(pred); allN = allN.concat(naive);
     });
-    const joint = allP.length ? U.mean(allP.map(Math.abs)) / U.mean(allN.map(Math.abs)) : NaN;
-    rows.push({ Index: 'joint', MASE: joint, n: allP.length });
+    const den = U.sum(allN);
+    rows.push({ Index: 'joint', MASE: den > 0 ? U.sum(allP) / den : null, n: allP.length });
     return rows;
   };
 
@@ -378,27 +410,44 @@
   S.diagnostics = function (fit, hc, life) {
     const rows = [], add = (item, val, crit, pass, ref) => rows.push({ 診斷項目: item, 結果: val, 判定標準: crit, 判定: pass === null ? '—' : (pass ? '通過' : '未通過'), 文獻: ref });
     const c = fit.conv;
-    add('MCMC 收斂（Geweke 檢定，K、r）', c.map(x => `${x.name}: p=${x.geweke.toFixed(2)}`).join('；'), 'p > 0.05', c.every(x => x.geweke > 0.05), 'Geweke (1992)');
-    add('MCMC 收斂（Heidelberger–Welch，K、r）', c.map(x => `${x.name}: p=${x.heidel.toFixed(2)}`).join('；'), 'p > 0.05', c.every(x => x.heidel > 0.05), 'Heidelberger & Welch (1983)');
-    if (c.every(x => Number.isFinite(x.rhat)))
-      add('MCMC 收斂（Gelman–Rubin R̂，K、r）', c.map(x => `${x.name}: ${x.rhat.toFixed(3)}`).join('；'), '< 1.1', c.every(x => x.rhat < 1.1), 'Gelman & Rubin (1992)');
+    const fmt = (v, digits = 3) => Number.isFinite(v) ? v.toFixed(digits) : '無法計算';
+    for (const [key, title, ref] of [['geweke', 'Geweke', 'Geweke (1992)'], ['heidel', 'Heidelberger–Welch', 'Heidelberger & Welch (1983)']]) {
+      add('MCMC 收斂（' + title + '，各鏈最小 p）', c.map(x => x.name + ' ' + fmt(x[key])).join('、'),
+        '各鏈 p > 0.05', c.every(x => Number.isFinite(x[key]) && x[key] > 0.05), ref);
+    }
+    add('MCMC 收斂（Gelman–Rubin R̂）', c.map(x => x.name + ' ' + fmt(x.rhat)).join('、'), '多鏈，R̂ < 1.1',
+      c.every(x => Number.isFinite(x.rhat) && x.rhat < 1.1), 'Gelman & Rubin (1992)');
     const rt = fit.names.map(nm => ({ nm, r: S.runsTest(fit.resid.filter(x => x.name === nm).map(x => x.residual)) }));
-    add('殘差隨機性（runs test）', rt.map(x => `${x.nm}: p=${x.r.p.toFixed(3)}`).join('；'), '各指標 p > 0.05', rt.every(x => x.r.p > 0.05), 'Carvalho et al. (2021)');
-    add('配適誤差 RMSE（%）', fit.stats.RMSE.toFixed(1) + '%', '< 30%', fit.stats.RMSE < 30, 'Winker et al. (2018)');
-    add('標準化殘差標準差 SDNR', fit.stats.SDNR.toFixed(2), '接近 1（參考）', null, 'Francis (2011)');
+    add('殘差游程檢定（單尾，游程過少）', rt.map(x => x.nm + ' p=' + fmt(x.r.p)).join('、'), '各指標 p > 0.05', rt.every(x => x.r.p > 0.05), 'Carvalho et al. (2021)');
+    add('配適誤差 RMSE（%）', fmt(fit.stats.RMSE, 1), '自由度 > 0 且 < 30%', Number.isFinite(fit.stats.RMSE) && fit.stats.RMSE < 30, 'Winker et al. (2018)');
+    add('標準化殘差 SDNR', fmt(fit.stats.SDNR, 2), '接近 1（參考）', null, 'Francis (2011)');
     if (hc && hc.length > 1) {
       const rho = S.mohnsRho(hc), lim = life === 'short' ? [-0.22, 0.30] : [-0.15, 0.20];
-      add("回溯分析 Mohn's ρ（B/Bmsy）", rho.BBmsy.toFixed(3), `${lim[0].toFixed(2)} ～ ${lim[1].toFixed(2)}`, rho.BBmsy >= lim[0] && rho.BBmsy <= lim[1], 'Hurtado-Ferro et al. (2015)');
-      add("回溯分析 Mohn's ρ（F/Fmsy）", rho.FFmsy.toFixed(3), `${lim[0].toFixed(2)} ～ ${lim[1].toFixed(2)}`, rho.FFmsy >= lim[0] && rho.FFmsy <= lim[1], 'Hurtado-Ferro et al. (2015)');
-      const ms = S.mase(hc), j = ms.find(x => x.Index === 'joint');
-      if (j && Number.isFinite(j.MASE)) add('事後預測能力 MASE（聯合）', j.MASE.toFixed(2), '< 1', j.MASE < 1, 'Kell et al. (2016)');
+      for (const key of ['BBmsy','FFmsy']) {
+        const v = rho[key];
+        add("回溯 Mohn's ρ（" + (key === 'BBmsy' ? 'B/Bmsy' : 'H/Hmsy') + "）", fmt(v), lim.map(x => x.toFixed(2)).join(' ～ '),
+          v >= lim[0] && v <= lim[1], 'Hurtado-Ferro et al. (2015)');
+      }
+      const j = S.mase(hc).at(-1);
+      add('一步預測 MASE（聯合）', fmt(j.MASE, 2) + '（' + j.n + ' 對）', '< 1', Number.isFinite(j.MASE) && j.MASE < 1, 'Kell et al. (2016)');
     }
     return rows;
   };
 
+  S.cautions = function (fit, diag, settings) {
+    const notes = [];
+    if (settings.quick) notes.push('快速試算');
+    if (!settings.peels) notes.push('未執行回溯與一步預測');
+    if (!diag?.length) notes.push('尚未檢核診斷');
+    const failed = (diag || []).filter(d => d.判定 === '未通過').length;
+    if (failed) notes.push(failed + ' 項診斷未通過或無法計算');
+    if (fit._D.I.every(x => !Number.isFinite(x.at(-1)))) notes.push('末年無指標觀測');
+    return notes;
+  };
+
   // ---------------------------------------------------------------- 主要估計值表
   S.estimatesTable = function (fit) {
-    const lab = { K: 'K（原始生物量）', r: 'r（內在成長率）', psi: 'ψ（起始 B/K）', 'sigma.proc': '過程誤差 σ', m: '形狀參數 m',
+    const lab = { K: 'K（環境負荷量）', r: 'r（內在成長率）', psi: 'ψ（起始 B/K）', 'sigma.proc': '過程誤差 σ', m: '形狀參數 m',
                   Hmsy: 'Hmsy（MSY 收穫率）', SBmsy: 'Bmsy', MSY: 'MSY', bmsyk: 'Bmsy/K', 'B_Bmsy.cur': '目前 B/Bmsy', 'H_Hmsy.cur': '目前 H/Hmsy' };
     return Object.keys(fit.estimates).map(k => { const e = fit.estimates[k]; return { 參數: lab[k] || k, 中位數: U.signif(e.mu, 4), '下限 2.5%': U.signif(e.lci, 4), '上限 97.5%': U.signif(e.uci, 4) }; });
   };
@@ -406,27 +455,35 @@
   // ---------------------------------------------------------------- 漁獲量情境預測（同 R 版 jabba_projection 之輸出結構）
   S.projection = function (fit, pct, nyears, nsq) {
     nsq = nsq || 3;
+    if (!Number.isInteger(nyears) || nyears < 1 || nyears > 30) throw new Error('預測期間須為 1 至 30 年。');
+    if (!pct.length || pct.length > 30 || pct.some(p => !Number.isFinite(p) || p < -1))
+      throw new Error('漁獲量變動不得低於 −100%，一次最多比較 30 種情境。');
     const rng = U.rng(2024), D = fit._D, N = D.N, m = fit.m, rm1 = 1 / (m - 1);
     const cur = U.mean(D.C.slice(-nsq));
-    const levels = pct.map(p => Math.round(cur * (1 + p)));
-    const draws = fit._draws; const step = Math.max(1, Math.floor(draws.length / 2000)); const use = draws.filter((_, i) => i % step === 0);
+    if (!(cur > 0)) throw new Error('基準期平均漁獲為零，無法按百分比建立情境。');
+    const levels = pct.map(p => cur * (1 + p));
+    if (levels.some(v => !Number.isFinite(v))) throw new Error('情境漁獲量過大。');
+    const draws = fit._draws; const step = Math.max(1, Math.ceil(draws.length / 2000)); const use = draws.filter((_, i) => i % step === 0);
     const years = []; for (let k = 1; k <= nyears; k++) years.push(D.years[N - 1] + k);
-    const res = levels.map(() => years.map(() => ({ bb: [], ff: [] })));
+    const res = levels.map(() => years.map(() => ({ bb: [], ff: [], floor: 0 })));
     use.forEach(d => {
       const Hmsy = d.r * rm1 * (1 - 1 / m), SBmsy = d.K * Math.pow(m, -1 / (m - 1)), sig = Math.sqrt(d.s2);
       const eps = years.map(() => rng.norm() * sig);          // 各情境共用相同過程誤差（共同亂數）
       levels.forEach((Cl, li) => {
-        let P = d.P[N - 1], Cprev = D.C[N - 1];
+        let P = d.P[N - 1], Cprev = D.C[N - 1], hit = false;
         years.forEach((_, k) => {
-          P = Math.max(P + d.r * rm1 * P * (1 - Math.pow(P, m - 1)) - Cprev / d.K, 0.001) * Math.exp(eps[k]);
+          const next = P + d.r * rm1 * P * (1 - Math.pow(P, m - 1)) - Cprev / d.K;
+          if (next <= 0.001) hit = true;
+          if (hit) res[li][k].floor++;
+          P = Math.max(next, 0.001) * Math.exp(eps[k]);
           const B = P * d.K; res[li][k].bb.push(B / SBmsy); res[li][k].ff.push((Cl / B) / Hmsy); Cprev = Cl;
         });
       });
     });
-    const lab = levels.map((l, i) => `${pct[i] >= 0 ? '+' : ''}${Math.round(100 * pct[i])}%（${l.toLocaleString('en-US')}）`);
+    const lab = levels.map((l, i) => U.pctLabel(pct[i]) + '（' + l.toLocaleString('en-US', { maximumSignificantDigits: 6 }) + '）');
     const mk = f => levels.map((_, li) => { const row = { 漁獲量情境: lab[li] }; years.forEach((y, k) => row[y + '年'] = f(res[li][k])); return row; });   // 欄名加「年」以保持欄位順序
     return {
-      current: cur, levels, pct, years,
+      current: cur, levels, pct, years, nDraws: use.length, P_floor: mk(c => c.floor / use.length),
       P_green: mk(c => U.mean(c.bb.map((b, i) => (b >= 1 && c.ff[i] <= 1) ? 1 : 0))),
       P_B: mk(c => U.mean(c.bb.map(b => b >= 1 ? 1 : 0))),
       P_F: mk(c => U.mean(c.ff.map(f => f <= 1 ? 1 : 0))),

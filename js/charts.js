@@ -44,6 +44,19 @@
   }
 
   // ======================================================================== CPUE
+  G.environment = function (r) {
+    const x = r.comparison.map(row => row.年);
+    const traces = ['未納入', '納入後'].map((key, i) => ({
+      x, y: r.comparison.map(row => row[key]), mode: 'lines+markers', name: key,
+      line: { color: i ? '#006d70' : '#697a91', dash: i ? 'solid' : 'dash', width: 2.4 },
+      marker: { symbol: i ? 'circle' : 'square-open' }
+    }));
+    return { data: traces, layout: base('漁海況敏感度比較', {
+      xaxis: ax('年', { tickformat: 'd' }), yaxis: ax('相對 CPUE（平均 = 1）', { rangemode: 'tozero' }),
+      hovermode: 'x unified', shapes: [hline(1, null, 'dot', GREY)]
+    }) };
+  };
+
   G.cpueIndex = function (r) {
     const i = r.index, x = i.map(d => d.year);
     return { data: [band(x, i.map(d => d.lci_rel), i.map(d => d.uci_rel), BLUE, '95% 信賴區間'),
@@ -123,7 +136,7 @@
     return { data: [{ x: xo, y: yo, mode: 'markers', name: '未納入迴歸', marker: { symbol: 'circle-open', color: '#444', size: 8 } },
       { x: xi, y: yi, mode: 'markers', name: '納入迴歸', marker: { color: BLUE, size: 8 } },
       { x: xr, y: xr.map(x => cc.a + cc.b * x), mode: 'lines', name: '迴歸線', line: { color: RED, width: 2.5 } }],
-      layout: base(`體長轉換漁獲曲線：Z = ${cc.Z.toFixed(2)} ± ${(1.96 * cc.se).toFixed(2)} 年⁻¹`, { xaxis: ax('相對年齡（年）'), yaxis: ax('ln(C / dt)') }) };
+      layout: base(`體長轉換漁獲曲線：Z = ${cc.Z.toFixed(2)} ± ${(cc.halfWidth).toFixed(2)} 年⁻¹`, { xaxis: ax('相對年齡（年）'), yaxis: ax('ln(C / dt)') }) };
   };
 
   // ======================================================================== CMSY
@@ -131,7 +144,7 @@
     return { data: [{ x: r.rk_all.r, y: r.rk_all.k, mode: 'markers', name: '全部抽樣', marker: { size: 3, color: '#d0d0d0' } },
       { x: r.rk_viable.r, y: r.rk_viable.k, mode: 'markers', name: '可行組合', marker: { size: 4, color: LBLUE } },
       { x: r.sel_r, y: r.sel_k, mode: 'markers', name: '選用組合（r 上半部）', marker: { size: 4, color: BLUE } },
-      { x: [U.median(r.sel_r)], y: [U.median(r.sel_k)], mode: 'markers', name: '最可能值', marker: { size: 16, color: RED, symbol: 'cross' } }],
+      { x: [U.median(r.sel_r)], y: [U.median(r.sel_k)], mode: 'markers', name: '選用組合中位數', marker: { size: 16, color: RED, symbol: 'cross' } }],
       layout: base(`r–k 抽樣（可行 ${r.n_viable.toLocaleString()} / ${r.n_draw.toLocaleString()} 組）`, { xaxis: ax('r', { type: 'log' }), yaxis: ax('k', { type: 'log' }) }) };
   };
   G.cmsyCatch = function (r, unit) {
@@ -142,15 +155,15 @@
                  { type: 'line', xref: 'x domain', yref: 'y', x0: 0, x1: 1, y0: m.中位數, y1: m.中位數, line: { color: GREEN, width: 2, dash: 'dash' } }],
         annotations: [{ xref: 'x domain', yref: 'y', x: 0.01, y: m.中位數, text: 'MSY', showarrow: false, yshift: 9, font: { color: GREEN } }] }) };
   };
-  /** B/Bmsy、F/Fmsy 雙子圖；bb、ff 為 [[年, 下限, 中位數, 上限], …] */
+  /** B/Bmsy、H/Hmsy 雙子圖；bb、ff 為 [[年, 下限, 中位數, 上限], …] */
   G.ratios = function (yr, bb, ff, title) {
     const L = base(title || '', { showlegend: false }), g = grid(L, 1, 2, 0.1);
-    L[g[0].xa].title.text = '年'; L[g[1].xa].title.text = '年'; L[g[0].ya].title.text = 'B / Bmsy'; L[g[1].ya].title.text = 'F / Fmsy';
+    L[g[0].xa].title.text = '年'; L[g[1].xa].title.text = '年'; L[g[0].ya].title.text = 'B / Bmsy'; L[g[1].ya].title.text = 'H / Hmsy';
     const mk = (m, col, k) => [band(yr, m.map(v => v[1]), m.map(v => v[3]), col, null, { xaxis: g[k].x, yaxis: g[k].y }),
       { x: yr, y: m.map(v => v[2]), mode: 'lines', line: { color: col, width: 2.5 }, xaxis: g[k].x, yaxis: g[k].y }];
     L[g[0].ya].rangemode = 'tozero'; L[g[1].ya].rangemode = 'tozero';
     L.shapes = [hline(1, g[0]), hline(1, g[1])];
-    L.annotations = ['相對生物量 B/Bmsy', '相對漁獲死亡率 F/Fmsy'].map((t, k) => ({ text: '<b>' + t + '</b>', xref: g[k].x + ' domain', yref: g[k].y + ' domain', x: 0.5, y: 1.1, showarrow: false }));
+    L.annotations = ['相對生物量 B/Bmsy', '相對收穫率 H/Hmsy'].map((t, k) => ({ text: '<b>' + t + '</b>', xref: g[k].x + ' domain', yref: g[k].y + ' domain', x: 0.5, y: 1.1, showarrow: false }));
     if (!title) L.margin.t = 34;
     return { data: mk(bb, BLUE, 0).concat(mk(ff, RED, 1)), layout: L };
   };
@@ -158,18 +171,17 @@
     const okL = bbL.map((v, i) => Number.isFinite(v) && Number.isFinite(ffL[i]));
     const bl = bbL.filter((_, i) => okL[i]), fl = ffL.filter((_, i) => okL[i]);
     const xm = Math.max(2, 1.1 * U.max(bb), U.quantile(bl, 0.95)), ym = Math.max(2, 1.1 * U.max(ff), U.quantile(fl, 0.95));
-    const p = { red: 0, orange: 0, yellow: 0, green: 0 }; bl.forEach((b, i) => { const f = fl[i]; if (b < 1 && f > 1) p.red++; else if (b >= 1 && f > 1) p.orange++; else if (b < 1) p.yellow++; else p.green++; });
-    Object.keys(p).forEach(k => p[k] = p[k] / bl.length);
+    const p = U.kobeProb(bl, fl);
     const step = Math.max(1, Math.floor(bl.length / 2500)), n = years.length;
     const shapes = [[0, 1, 0, 1, ZONE.yellow], [1, xm, 1, ym, ZONE.orange], [0, 1, 1, ym, ZONE.red], [1, xm, 0, 1, ZONE.green]]
       .map(([x0, x1, y0, y1, c]) => ({ type: 'rect', xref: 'x', yref: 'y', x0, x1, y0, y1, fillcolor: c, line: { width: 0 }, layer: 'below' }));
-    const zl = [['紅區（過漁且資源過低）', p.red, ZONE.red], ['橘區（正在過漁）', p.orange, ZONE.orange], ['黃區（資源過低）', p.yellow, ZONE.yellow], ['綠區（健康）', p.green, ZONE.green]];
-    const data = [{ x: bl.filter((_, i) => i % step === 0), y: fl.filter((_, i) => i % step === 0), mode: 'markers', marker: { size: 3, color: 'rgba(40,40,40,0.25)' }, name: years[n - 1] + ' 年事後分布', hoverinfo: 'skip' },
-      { x: bb, y: ff, mode: 'lines+markers', line: { color: '#111', width: 1.4 }, marker: { size: 5, color: '#111' }, text: years.map(String), hovertemplate: '%{text}<br>B/Bmsy=%{x:.2f}<br>F/Fmsy=%{y:.2f}<extra></extra>', name: '歷年軌跡' },
+    const zl = [['紅區（低生物量、高收穫率）', p.red, ZONE.red], ['橘區（高收穫率）', p.orange, ZONE.orange], ['黃區（低生物量）', p.yellow, ZONE.yellow], ['綠區（雙指標達標）', p.green, ZONE.green]];
+    const data = [{ x: bl.filter((_, i) => i % step === 0), y: fl.filter((_, i) => i % step === 0), mode: 'markers', marker: { size: 3, color: 'rgba(40,40,40,0.25)' }, name: years[n - 1] + (title?.includes('CMSY') ? ' 年選用組合' : ' 年事後分布'), hoverinfo: 'skip' },
+      { x: bb, y: ff, mode: 'lines+markers', line: { color: '#111', width: 1.4 }, marker: { size: 5, color: '#111' }, text: years.map(String), hovertemplate: '%{text}<br>B/Bmsy=%{x:.2f}<br>H/Hmsy=%{y:.2f}<extra></extra>', name: '歷年軌跡' },
       { x: [bb[0]], y: [ff[0]], mode: 'markers+text', text: [String(years[0])], textposition: 'top center', marker: { symbol: 'square', size: 13, color: '#fff', line: { color: '#000', width: 1.5 } }, name: '起始年' },
       { x: [bb[n - 1]], y: [ff[n - 1]], mode: 'markers+text', text: [String(years[n - 1])], textposition: 'top center', marker: { symbol: 'triangle-up', size: 15, color: '#fff', line: { color: '#000', width: 1.5 } }, name: '最近年' }]
       .concat(zl.map(([t, v, c]) => ({ x: [null], y: [null], mode: 'markers', marker: { symbol: 'square', size: 12, color: c }, name: `${t} ${Math.round(100 * v)}%` })));
-    return { data, probs: p, layout: base(title || 'Kobe 資源狀態圖', { shapes, xaxis: ax('B / Bmsy', { range: [0, xm] }), yaxis: ax('F / Fmsy', { range: [0, ym] }),
+    return { data, probs: p, layout: base(title || 'Kobe 資源狀態圖', { shapes, xaxis: ax('B / Bmsy', { range: [0, xm] }), yaxis: ax('H / Hmsy', { range: [0, ym] }),
       legend: { x: 1, xanchor: 'right', y: 1, bgcolor: 'rgba(255,255,255,0.88)', bordercolor: '#999', borderwidth: 1, font: { size: 11 } } }) };
   };
 
@@ -245,12 +257,12 @@
     const L = base('', { showlegend: true }), g = grid(L, 1, 2, 0.1), data = [], pal = ['#111', BLUE, RED, GREEN, '#8E44AD', '#D68910', '#17A589', '#7F8C8D', '#2E86C1', '#CB4335', '#229954'];
     const rho = FS.spm.mohnsRho(hc);
     hc.forEach((h, k) => {
-      const N = h.yr.length, end = k === 0 ? N : N - h.peel, yr = h.yr.slice(0, end), nm = k === 0 ? '參考（全部資料）' : `${h.yr[N - 1 - h.peel]}`;
+      const N = h.yr.length, end = N, yr = h.yr.slice(0, end), nm = k === 0 ? '參考（全部資料）' : `${h.yr[N - 1]}`;
       ['BBmsy', 'FFmsy'].forEach((q, j) => data.push({ x: yr, y: h.timeseries[q].slice(0, end).map(v => v.mu), mode: 'lines', name: nm, showlegend: j === 0, legendgroup: nm, line: { color: pal[k % pal.length], width: k === 0 ? 3 : 1.6 }, xaxis: g[j].x, yaxis: g[j].y }));
     });
-    L[g[0].ya].title.text = 'B / Bmsy'; L[g[1].ya].title.text = 'F / Fmsy'; L[g[0].xa].title.text = '年'; L[g[1].xa].title.text = '年';
+    L[g[0].ya].title.text = 'B / Bmsy'; L[g[1].ya].title.text = 'H / Hmsy'; L[g[0].xa].title.text = '年'; L[g[1].xa].title.text = '年';
     L.shapes = [hline(1, g[0]), hline(1, g[1])];
-    L.annotations = [`B/Bmsy（Mohn's ρ = ${rho.BBmsy.toFixed(3)}）`, `F/Fmsy（Mohn's ρ = ${rho.FFmsy.toFixed(3)}）`].map((t, k) => ({ text: '<b>' + t + '</b>', xref: g[k].x + ' domain', yref: g[k].y + ' domain', x: 0.5, y: 1.1, showarrow: false }));
+    L.annotations = [`B/Bmsy（Mohn's ρ = ${Number.isFinite(rho.BBmsy) ? rho.BBmsy.toFixed(3) : '—'}）`, `H/Hmsy（Mohn's ρ = ${Number.isFinite(rho.FFmsy) ? rho.FFmsy.toFixed(3) : '—'}）`].map((t, k) => ({ text: '<b>' + t + '</b>', xref: g[k].x + ' domain', yref: g[k].y + ' domain', x: 0.5, y: 1.1, showarrow: false }));
     L.margin.t = 34; return { data, layout: L };
   };
   G.spmHindcast = function (hc) {
@@ -274,12 +286,12 @@
   G.projection = function (pr) {
     const L = base('', { showlegend: true }), g = grid(L, 1, 2, 0.1), data = [], n = pr.median.length;
     const col = k => { const t = n > 1 ? k / (n - 1) : 0; const c1 = [30, 123, 79], c2 = [242, 193, 78], c3 = [179, 38, 30]; const mix = t < 0.5 ? [c1, c2, t * 2] : [c2, c3, (t - 0.5) * 2]; const c = mix[0].map((v, i) => Math.round(v + (mix[1][i] - v) * mix[2])); return `rgb(${c.join(',')})`; };
-    pr.median.forEach((m, k) => ['bb', 'ff'].forEach((q, j) => data.push({ x: pr.years, y: m[q], mode: 'lines', name: `${m.pct >= 0 ? '+' : ''}${Math.round(100 * m.pct)}%`, legendgroup: 'g' + k, showlegend: j === 0, line: { color: col(k), width: 2 }, xaxis: g[j].x, yaxis: g[j].y })));
-    L[g[0].ya].title.text = 'B/Bmsy（中位數）'; L[g[1].ya].title.text = 'F/Fmsy（中位數）'; L[g[0].xa].title.text = '年'; L[g[1].xa].title.text = '年';
+    pr.median.forEach((m, k) => ['bb', 'ff'].forEach((q, j) => data.push({ x: pr.years, y: m[q], mode: 'lines', name: U.pctLabel(m.pct), legendgroup: 'g' + k, showlegend: j === 0, line: { color: col(k), width: 2 }, xaxis: g[j].x, yaxis: g[j].y })));
+    L[g[0].ya].title.text = 'B/Bmsy（中位數）'; L[g[1].ya].title.text = 'H/Hmsy（中位數）'; L[g[0].xa].title.text = '年'; L[g[1].xa].title.text = '年';
     const mxB = Math.max(1.2, U.max(pr.median.flatMap(m => m.bb))) * 1.05, mxF = Math.max(1.2, U.max(pr.median.flatMap(m => m.ff)));
-    L[g[0].ya].range = [0, mxB]; L[g[1].ya].range = [0, Math.min(mxF * 1.05, 4)];   // 資源崩潰時 F/Fmsy 會極大，限制顯示範圍
+    L[g[0].ya].range = [0, mxB]; L[g[1].ya].range = [0, mxF * 1.05];
     L.shapes = [hline(1, g[0]), hline(1, g[1])];
-    L.annotations = ['預測：相對生物量', '預測：相對漁獲死亡率'].map((t, k) => ({ text: '<b>' + t + '</b>', xref: g[k].x + ' domain', yref: g[k].y + ' domain', x: 0.5, y: 1.1, showarrow: false }));
+    L.annotations = ['預測：相對生物量', '預測：相對收穫率'].map((t, k) => ({ text: '<b>' + t + '</b>', xref: g[k].x + ' domain', yref: g[k].y + ' domain', x: 0.5, y: 1.1, showarrow: false }));
     L.margin.t = 34; return { data, layout: L };
   };
   G.catchBars = function (yr, c, unit) {

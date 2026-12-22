@@ -1,5 +1,5 @@
 /* FRI-FishStock 網頁版：運算工作執行緒（避免畫面凍結）。授權：GPL-3 */
-importScripts('core/util.js', 'core/cpue.js', 'core/lfq.js', 'core/cmsy.js', 'core/spm.js');
+importScripts('core/util.js?v=1.1.0', 'core/cpue.js?v=1.1.0', 'core/lfq.js?v=1.1.0', 'core/cmsy.js?v=1.1.0', 'core/spm.js?v=1.1.0');
 
 const tasks = {
   cpue: (a) => FS.cpueStandardize(a.tab, a.opt),
@@ -8,7 +8,7 @@ const tasks = {
   cmsy: (a) => FS.cmsyRun(a.opt),
   spmChain: (a, prog) => FS.spm.chain(a.input, a.mc, a.c, a.init || null, prog),
   spmSummarize: (a) => FS.spm.fromChains(a.input, a.mc, a.chains),
-  spmPeel: (a, prog) => { const f = FS.spm.run(FS.spm.peelInput(a.input, a.peel), FS.spm.quickMC, prog, a.init); f.peel = a.peel; return FS.spm.slim(f); },
+  spmPeel: (a, prog) => FS.spm.runPeel(a.input, a.peel, prog),
   spmProjection: (a) => FS.spm.projection(a.fit, a.pct, a.nyears, 3)
 };
 

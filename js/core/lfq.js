@@ -20,7 +20,9 @@
       return null;
     }
     const m = String(v).trim().match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})/);
-    return m ? new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])) : null;
+    if (!m) return null;
+    const d = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3]));
+    return d.getUTCFullYear() === +m[1] && d.getUTCMonth() + 1 === +m[2] && d.getUTCDate() === +m[3] ? d : null;
   };
   L.yeardec = function (d) {
     const y = d.getUTCFullYear(), s = Date.UTC(y, 0, 1), e = Date.UTC(y + 1, 0, 1);
@@ -30,20 +32,28 @@
 
   // ---------------------------------------------------------------- 建立 LFQ 物件（同 lfqCreate，aggregate_dates = TRUE）
   L.build = function (tab, dateCol, lenCol, freqCol, bin) {
+    if (!(bin > 0 && Number.isFinite(bin))) throw new Error('體長組距須為正數。');
+    const fields = [dateCol, lenCol, freqCol].filter(Boolean);
+    if (!dateCol || !lenCol || fields.length !== U.unique(fields).length) throw new Error('日期、體長與頻度須使用不同欄位。');
     const rows = [];
     for (let i = 0; i < tab.n; i++) {
       const d = L.parseDate(tab.cols[dateCol][i]), len = Number(tab.cols[lenCol][i]);
-      const f = freqCol ? Number(tab.cols[freqCol][i]) : 1;
-      if (!d || !Number.isFinite(len) || len === 0 || !Number.isFinite(f)) continue;
+      const f = freqCol ? tab.cols[freqCol][i] : 1;
+      if (!d || !Number.isFinite(len) || len <= 0 || !Number.isSafeInteger(f) || f < 0)
+        throw new Error('第 ' + (i + 2) + ' 列無效，請檢查日期、正體長及非負整數尾數。');
+      if (!f) continue;
       rows.push({ d: new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 15)), len, f });
     }
-    if (rows.length < 30) throw new Error('有效體長資料不足（少於 30 筆）。');
+    const nFish = rows.reduce((n, r) => n + r.f, 0);
+    if (nFish < 30) throw new Error('有效體長資料不足（少於 30 尾）。');
     rows.sort((a, b) => a.d - b.d);
     const lens = rows.map(r => r.len), minL = U.min(lens), maxL = U.max(lens);
     const Lmin = Math.floor(minL / bin) * bin;
+    if ((maxL - Lmin) / bin > 5000) throw new Error('體長組數過多，請核對體長單位及組距。');
     const breaks = U.seq(Lmin, maxL + bin, bin);
     const mid = breaks.map(b => +(b + bin / 2).toFixed(10));
     const dates = U.unique(rows.map(r => r.d.getTime())).map(t => new Date(t));
+    if (dates.length < 2) throw new Error('成長曲線至少需要兩個有樣本的月份。');
     const catchM = breaks.map(() => new Array(dates.length).fill(0));
     rows.forEach(r => {
       const j = dates.findIndex(d => d.getTime() === r.d.getTime());
@@ -56,7 +66,7 @@
 
   // ---------------------------------------------------------------- lfqRestructure
   L.restructure = function (lfq, MA, addlSqrt) {
-    if (MA % 2 === 0) throw new Error('MA 須為奇數。');
+    if (!Number.isInteger(MA) || MA < 3 || MA % 2 === 0) throw new Error('MA 須為不小於 3 的奇數。');
     const nL = lfq.midLengths.length, nT = lfq.dates.length, pm = (MA - 1) / 2;
     const rc = Array.from({ length: nL }, () => new Float64Array(nT));
     for (let i = 0; i < nT; i++) {
@@ -102,6 +112,7 @@
         else l++;
       }
     }
+    if (!(ASP > 0)) throw new Error('無可辨識的體長頻度波峰，請確認組距與移動平均。');
     const t = lfq.dates.map(L.yeardec);
     return Object.assign({}, lfq, { rcounts: rc, peaks, ASP, MA, t });
   };
@@ -198,6 +209,9 @@
   /** ELEFAN_GA（非季節性 VBGF） */
   L.elefan = function (lfq, o) {
     const rng = U.rng(o.seed || 1);
+    U.rangeCheck(o.Linf_range, 'L∞');
+    U.rangeCheck(o.K_range, 'K');
+    if (o.K_range[0] < 0.001) throw new Error('K 下限過小，請核對年⁻¹單位（此版本下限 0.001）。');
     const lr = L.restructure(lfq, o.MA, false);
     const lo = [o.Linf_range[0], o.K_range[0], o.ta_range ? o.ta_range[0] : 0];
     const up = [o.Linf_range[1], o.K_range[1], o.ta_range ? o.ta_range[1] : 1];
@@ -235,7 +249,7 @@
   // ---------------------------------------------------------------- 自然死亡率（TropFishR M_empirical）
   L.mEmpirical = function (Linf, K, temp, tmax, schooling) {
     const rows = [{ 方法: 'Then et al. (2015) 成長參數式', M: U.round(4.118 * Math.pow(K, 0.73) * Math.pow(Linf, -0.33), 3) }];
-    if (Number.isFinite(temp)) {
+    if (Number.isFinite(temp) && temp > 0) {
       let m = U.round(Math.pow(10, -0.0066 - 0.279 * Math.log10(Linf) + 0.6543 * Math.log10(K) + 0.4634 * Math.log10(temp)), 3);
       if (schooling) m = 0.8 * m;
       rows.push({ 方法: 'Pauly (1980) 式' + (schooling ? '（群游性 ×0.8）' : ''), M: U.round(m, 3) });
@@ -246,6 +260,7 @@
 
   // ---------------------------------------------------------------- 體長轉換漁獲曲線（catchCurve，t0 = 0）
   L.catchCurve = function (lfq, Linf, K, M, regInt) {
+    if (![Linf, K, M].every(v => Number.isFinite(v) && v > 0)) throw new Error('L∞、K 與 M 須為正數。');
     let mid = lfq.midLengths.slice(), C = lfq.catch.map(r => U.sum(r));
     const ok = mid.map(m => m < 0.95 * Linf);
     mid = mid.filter((_, i) => ok[i]); C = C.filter((_, i) => ok[i]);
@@ -256,15 +271,21 @@
     const dt = mid.map((_, i) => i < n - 1 ? tL1[i + 1] - tL1[i] : NaN);
     const t = mid.map(m => -Math.log(1 - m / Linf) / K);
     const y = C.map((c, i) => { const v = Math.log(c / dt[i]); return v === -Infinity ? NaN : v; });
+    if (regInt && (regInt.length !== 2 || !regInt.every(Number.isInteger) || regInt[0] < 0 || regInt[1] >= n || regInt[0] >= regInt[1]))
+      throw new Error('請在 1 至 ' + n + ' 組內依序選擇迴歸起訖組。');
     if (!regInt) {
       const pk = U.argmax(C); const last = C.reduce((m, v, i) => v > 0 ? i : m, 0);
-      regInt = [Math.min(pk + 1, last - 2), last];          // 0 起算
+      regInt = [pk + 1, last];          // 0 起算
     }
     const xs = [], ys = [];
     for (let i = regInt[0]; i <= regInt[1]; i++) if (Number.isFinite(y[i]) && Number.isFinite(t[i])) { xs.push(t[i]); ys.push(y[i]); }
     if (xs.length < 3) throw new Error('漁獲曲線迴歸區間之有效點數不足 3 點，請手動指定區間。');
     const f = U.simpleLm(xs, ys);
-    const Z = Math.abs(f.b), se = Math.abs(f.se);
+    if (!Number.isFinite(f.b) || f.b >= 0) throw new Error('迴歸斜率未呈下降，不能估計死亡率。請選擇完全加入漁場後的下降段。');
+    const Z = -f.b, se = f.se, halfWidth = U.qt975(f.df) * se;
+    const warnings = [];
+    if (Z <= halfWidth) warnings.push('Z 的 95% 信賴區間包含 0，請檢查迴歸區間與樣本代表性。');
+    if (Z < M) warnings.push('全死亡率 Z 小於自然死亡率 M，兩項估計不相容，暫不列漁獲死亡率 F 及開發率 E。');
     // 選擇性曲線（ogive）
     let L50 = NaN;
     if (regInt[0] >= 2) {
@@ -274,10 +295,10 @@
         const v = Math.log(1 / S - 1);
         if (Number.isFinite(v) && Number.isFinite(t[i])) { to.push(t[i]); lo.push(v); }
       }
-      if (to.length >= 2) { const g = U.simpleLm(to, lo); const T1 = g.a, T2 = Math.abs(g.b); const t50 = T1 / T2; L50 = Linf * (1 - Math.exp(-K * t50)); }
+      if (to.length >= 2) { const g = U.simpleLm(to, lo); const t50 = -g.a / g.b; if (g.b < 0 && t50 > 0) L50 = Linf * (1 - Math.exp(-K * t50)); }
     }
-    const Fm = Z - M;
-    return { Z, se, M, F: Fm, E: Fm / Z, L50: Number.isFinite(L50) ? L50 : NaN, reg_int: regInt, t, y, a: f.a, b: f.b, mid };
+    const Fm = Z >= M ? Z - M : null;
+    return { Z, se, halfWidth, df: f.df, r2: f.r2, warnings, M, F: Fm, E: Fm === null ? null : Fm / Z, L50: Number.isFinite(L50) ? L50 : NaN, reg_int: regInt, t, y, a: f.a, b: f.b, mid };
   };
 
   // ---------------------------------------------------------------- 體長指標（Froese 2004）
@@ -299,7 +320,7 @@
       { 指標: '漁獲中位體長', 數值: med.toFixed(1), 參考: '' },
       { 指標: 'P_opt：Lopt ±10% 之比例', 數值: (100 * popt).toFixed(1) + '%', 參考: '目標 100%（Froese 2004）' },
       { 指標: 'P_mega：> 1.1 Lopt 大型魚比例', 數值: (100 * pmega).toFixed(1) + '%', 參考: '目標 30–40%' },
-      { 指標: 'P_mat：≥ Lm50 已成熟比例', 數值: Number.isFinite(pmat) ? (100 * pmat).toFixed(1) + '%' : '（未輸入 Lm50）', 參考: '目標 100%' }];
+      { 指標: 'P_mat：體長 ≥ Lm50 比例', 數值: Number.isFinite(pmat) ? (100 * pmat).toFixed(1) + '%' : '（未輸入 Lm50）', 參考: '成熟比例的近似指標' }];
     return { Lopt, popt, pmega, pmat, table };
   };
 })(typeof self !== 'undefined' ? self : globalThis);

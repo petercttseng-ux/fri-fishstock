@@ -11,4 +11,4 @@ for (const k of ['K', 'r', 'psi', 'sigma.proc', 'MSY', 'B_Bmsy.cur', 'H_Hmsy.cur
 console.log('stats', JSON.stringify(fit.stats), 'conv', JSON.stringify(fit.conv.map(c => [c.name, c.geweke.toFixed(2), c.heidel.toFixed(2), c.rhat.toFixed(3)])));
 t0 = Date.now(); const hc = FS.spm.hindcast(fit, [1, 2, 3, 4, 5]); console.log('hindcast', Date.now() - t0, 'ms');
 console.log(JSON.stringify(FS.spm.diagnostics(fit, hc, 'long').map(r => [r.診斷項目, r.結果, r.判定])));
-t0 = Date.now(); const pj = FS.spm.projection(fit, [-0.4, -0.2, 0, 0.2], 10); console.log('proj', Date.now() - t0, 'ms', JSON.stringify(pj.P_green.map(r => [r.漁獲量情境, r['2035']])));
+t0 = Date.now(); const pj = FS.spm.projection(fit, [-0.4, -0.2, 0, 0.2], 10); console.log('proj', Date.now() - t0, 'ms', JSON.stringify(pj.P_green.map(r => [r.漁獲量情境, r['2035年']])));

@@ -7,18 +7,18 @@
 <meta name="description" content="農業部水產試驗所 FRI-FishStock 漁業資源評估系統網頁版：CPUE 標準化、體長頻度分析、CMSY、貝氏剩餘生產量模型、診斷檢核、風險表與中文評估報告。所有運算於瀏覽器內完成，資料不會上傳。">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="vendor/bootstrap.min.css">
-<link rel="stylesheet" href="css/app.css">
+<link rel="stylesheet" href="css/app.css?v=1.1.0">
 </head>
 <body>
 <nav class="navbar navbar-dark fs-nav sticky-top">
   <div class="container-fluid fs-navwrap">
-    <span class="navbar-brand"><b>FRI-FishStock</b> 漁業資源評估系統 <span class="badge bg-light text-primary ms-1 align-middle">網頁版</span></span>
-    <ul class="nav fs-menu" role="tablist">
+    <a class="navbar-brand" data-page="home" href="#home"><img src="favicon.svg" width="34" height="34" alt=""> <b>FRI-FishStock</b></a>
+    <ul class="nav fs-menu" aria-label="功能選單">
       <li class="nav-item"><a class="nav-link active" data-page="home" href="#home">① 首頁</a></li>
       <li class="nav-item"><a class="nav-link" data-page="cpue" href="#cpue">② CPUE 標準化</a></li>
       <li class="nav-item"><a class="nav-link" data-page="lfq" href="#lfq">③ 體長頻度分析</a></li>
       <li class="nav-item"><a class="nav-link" data-page="cmsy" href="#cmsy">④ 漁獲量模型</a></li>
-      <li class="nav-item"><a class="nav-link" data-page="spm" href="#spm">⑤ 生物量模型（JABBA 架構）</a></li>
+      <li class="nav-item"><a class="nav-link" data-page="spm" href="#spm">⑤ 生物量模型</a></li>
       <li class="nav-item"><a class="nav-link" data-page="about" href="#about">關於</a></li>
     </ul>
     <span class="navbar-text small fs-org">農業部水產試驗所 AI應用小組</span>
@@ -28,34 +28,56 @@
 <main class="container-fluid py-3">
 <!-- ================================================================ 首頁 -->
 <section class="page" id="page-home">
-  <div class="row g-3">
-    <div class="col-lg-7">
-      <div class="card h-100"><div class="card-header">系統簡介</div><div class="card-body">
-        <p>本系統提供圖形化中文介面，讓不熟悉程式語言的研究人員也能完成常用的漁業資源評估流程，並可產出中文漁業資源評估報告（PDF）。</p>
-        <div class="alert alert-success py-2"><b>資料不會離開您的電腦：</b>所有運算皆在瀏覽器內執行，上傳的檔案不會傳送至任何伺服器。</div>
-        <p>建議流程：先依手上資料選擇方法（右表），每項分析都要檢查診斷結果，再解讀資源狀態。</p>
-        <ol>
-          <li>② CPUE 標準化：由原始作業日誌產出年別豐度指標，可直接送入 ⑤ 生物量模型。</li>
-          <li>③ 體長頻度分析：估計成長參數、死亡率、開發率與體長指標。</li>
-          <li>④ 漁獲量模型：只有漁獲量時之初步評估（CMSY）。</li>
-          <li>⑤ 生物量模型：依 JABBA 模型架構之貝氏狀態空間剩餘生產量模型，含診斷檢核表、Kobe 圖與漁獲量決策風險表。</li>
-        </ol>
-        <p>每個分析結果區皆有綠色 <b>「生成評估報告（PDF）」</b> 按鈕，可依農業部水產試驗所格式產出中文報告。</p>
-        <div class="alert alert-warning mb-0">提醒：模型結果僅供科學研究與管理參考，正式評估須經同儕審查；各分頁之診斷未通過時，不宜據以作成管理結論。</div>
-      </div></div>
-    </div>
-    <div class="col-lg-5">
-      <div class="card h-100"><div class="card-header">依資料情況選擇方法</div><div class="card-body"><div id="guide"></div></div>
-        <div class="card-footer"><b>範例資料（模擬資料，非真實漁業資料）：</b>
-          <div class="mt-2 d-flex flex-wrap gap-2">
-            <a class="btn btn-sm btn-outline-secondary" href="data/example_logbook.csv" download="範例_作業日誌.csv">作業日誌</a>
-            <a class="btn btn-sm btn-outline-secondary" href="data/example_lfq.csv" download="範例_體長頻度.csv">體長頻度</a>
-            <a class="btn btn-sm btn-outline-secondary" href="data/example_catch_cpue.csv" download="範例_漁獲量與CPUE指標.csv">漁獲量與 CPUE</a>
-            <a class="btn btn-sm btn-outline-secondary" href="data/example_cpue_se.csv" download="範例_CPUE標準誤.csv">CPUE 標準誤</a>
-            <a class="btn btn-sm btn-outline-primary" href="docs/使用手冊.pdf" target="_blank" rel="noopener">使用手冊（桌面版，操作流程相同）</a>
-          </div></div>
+  <div class="start">
+    <header class="intro">
+      <div>
+        <div class="eyebrow">FRI-FishStock　/　v1.1.0</div>
+        <h1>漁業資源評估</h1>
+        <p>從手上的資料開始。選擇分析方法、檢查診斷，再匯出 Excel 或中文評估報告。</p>
       </div>
+      <div class="privacy"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5l7-3 7 3v6q0 7-7 11-7-4-7-11zM8 11l3 3 5-6"/></svg>在瀏覽器內運算，檔案不會上傳</div>
+    </header>
+    <div class="workbench">
+      <section class="routes">
+        <h2>您有哪些資料？</h2>
+        <a href="#cpue" data-page="cpue"><span class="route-icon"><svg viewBox="0 0 32 32"><path d="M4 5v22h25M7 21l6-8 6 3 8-10"/><circle cx="13" cy="13" r="2"/><circle cx="19" cy="16" r="2"/><circle cx="27" cy="6" r="2"/></svg></span>
+          <span><small>作業日誌與漁海況</small><strong>CPUE 標準化</strong><span>比較年別豐度指標與環境變數的影響</span></span></a>
+        <a href="#lfq" data-page="lfq"><span class="route-icon"><svg viewBox="0 0 32 32"><path d="M3 26h26M5 23v-5h4v5m2 0V9h4v14m2 0V5h4v18m2 0V14h4v9"/></svg></span>
+          <span><small>每月體長與尾數</small><strong>體長頻度分析</strong><span>以 ELEFAN 估計成長參數，檢視死亡率與開發率</span></span></a>
+        <a href="#cmsy" data-page="cmsy"><span class="route-icon"><svg viewBox="0 0 32 32"><path d="M4 25h24M5 21Q16-9 27 21M16 6v3m0 4v3m0 4v2M5 9h22"/></svg></span>
+          <span><small>僅有歷年漁獲量</small><strong>漁獲量模型</strong><span>用 CMSY 初估 MSY，檢查先驗與可行組合</span></span></a>
+        <a href="#spm" data-page="spm"><span class="route-icon"><svg viewBox="0 0 32 32"><path d="M4 4h24v24H4zM16 4v24M4 16h24M9 9l3 4 7 1-1 5 5 4"/><circle cx="23" cy="23" r="2"/></svg></span>
+          <span><small>歷年漁獲量與豐度指標</small><strong>生物量模型</strong><span>檢視 Kobe 圖、回溯診斷與漁獲量情境風險</span></span></a>
+      </section>
+      <section class="example">
+        <div class="d-flex align-items-center justify-content-between gap-2">
+          <h2>從漁獲量看資源變化</h2><span class="sim">模擬資料</span>
+        </div>
+        <div class="switch" role="group" aria-label="切換模擬資料序列">
+          <button type="button" data-series="catch" aria-pressed="true">年漁獲量</button>
+          <button type="button" data-series="延繩釣CPUE" aria-pressed="false">延繩釣 CPUE</button>
+          <button type="button" data-series="試驗調查指標" aria-pressed="false">調查指標</button>
+        </div>
+        <div id="home_summary" aria-live="polite"></div>
+        <div id="home_plot" class="plot"></div>
+        <div class="example-foot">
+          <p>漁獲下降也可能來自努力量、作業海域或漁具改變。比較不同指標後，再判讀資源狀態。</p>
+          <button type="button" id="home_example" class="btn btn-primary">載入生物量模型範例　→</button>
+        </div>
+      </section>
     </div>
+    <section class="resources">
+      <h2>資料格式與操作說明</h2>
+      <div class="d-flex flex-wrap gap-2">
+        <a class="btn btn-sm btn-outline-secondary" href="data/example_logbook.csv" download="範例_作業日誌.csv">作業日誌 CSV</a>
+        <a class="btn btn-sm btn-outline-secondary" href="data/example_lfq.csv" download="範例_體長頻度.csv">體長頻度 CSV</a>
+        <a class="btn btn-sm btn-outline-secondary" href="data/example_catch_cpue.csv" download="範例_漁獲量與CPUE指標.csv">漁獲量與指標 CSV</a>
+        <a class="btn btn-sm btn-outline-secondary" href="data/example_cpue_se.csv" download="範例_CPUE標準誤.csv">指標標準誤 CSV</a>
+        <a class="btn btn-sm btn-outline-primary" href="docs/使用手冊.pdf" target="_blank" rel="noopener">桌面版手冊 PDF</a>
+      </div>
+      <details><summary>各方法的資料需求與判讀限制</summary><div id="guide"></div></details>
+      <p class="small mb-0">範例均為模擬資料。正式評估需檢核模型假設、不確定性並經同儕審查。</p>
+    </section>
   </div>
 </section>
 
@@ -63,7 +85,7 @@
 <section class="page d-none" id="page-cpue">
   <div class="row g-3">
     <aside class="col-lg-3"><div class="sidebar">
-      <h6>設定</h6>
+      <h6>作業資料與模型設定</h6>
       <label class="form-label">上傳作業資料（CSV／Excel）</label>
       <input class="form-control form-control-sm" type="file" id="cp_file" accept=".csv,.xlsx,.xls">
       <a href="#" class="small d-inline-block mt-1" id="cp_demo">或載入範例資料</a>
@@ -79,17 +101,23 @@
     <div class="col-lg-9">
       <div class="card"><div class="card-header p-0 border-0"><ul class="nav nav-tabs card-header-tabs m-0 px-2 pt-2" data-tabs="cp">
         <li class="nav-item"><a class="nav-link active" data-tab="cp-idx" href="#">標準化指標</a></li>
+        <li class="nav-item"><a class="nav-link" data-tab="cp-env" href="#">漁海況比較</a></li>
         <li class="nav-item"><a class="nav-link" data-tab="cp-anova" href="#">模型與 ANOVA</a></li>
         <li class="nav-item"><a class="nav-link" data-tab="cp-step" href="#">因子貢獻</a></li>
         <li class="nav-item"><a class="nav-link" data-tab="cp-resid" href="#">殘差診斷</a></li>
         <li class="nav-item"><a class="nav-link" data-tab="cp-prev" href="#">資料預覽</a></li></ul></div>
+        <div class="data-status" role="status" id="cp_data">載入作業日誌，指定年別、漁獲量及努力量，或直接選擇 CPUE 欄位。</div>
         <div class="card-body">
           <div class="tabpane" id="cp-idx"><div id="cp_note"></div><div class="plot" id="cp_plot" style="height:460px"></div>
             <div class="btnrow"><button class="btn btn-sm btn-outline-secondary" id="cp_dl">下載結果（Excel）</button><button class="btn btn-sm btn-success rep-btn" data-mod="cp">生成評估報告（PDF）</button></div>
             <div id="cp_index"></div></div>
+          <div class="tabpane d-none" id="cp-env">
+            <p>在設定中選擇海溫、葉綠素或水深等連續變數，執行標準化後，比較同一批作業資料在納入該變數前後的相對指標。</p>
+            <div id="cp_envnote"></div><div class="plot" id="cp_envplot" style="height:380px"></div><div id="cp_envtable"></div>
+          </div>
           <div class="tabpane d-none" id="cp-anova"><div class="row g-3"><div class="col-md-4"><div class="card"><div class="card-header">模型摘要</div><div class="card-body" id="cp_stats"></div></div></div>
             <div class="col-md-8"><div class="card"><div class="card-header">各變數顯著性（逐項移除檢定）</div><div class="card-body" id="cp_anova"></div></div></div></div></div>
-          <div class="tabpane d-none" id="cp-step"><p>依序加入各變數後之 AIC 與解釋變異（R²）變化，用以判斷各變數的重要性；R² 增量小於約 1% 之變數可考慮刪除。</p><div id="cp_step"></div></div>
+          <div class="tabpane d-none" id="cp-step"><p>下表依序加入變數。R² 增量會隨加入順序改變，請一併考慮漁具、時空覆蓋與可捕性。Delta 模型僅列正值部分。</p><div id="cp_step"></div></div>
           <div class="tabpane d-none" id="cp-resid"><div class="plot" id="cp_resid" style="height:380px"></div><p class="text-muted">殘差應大致對稱、Q-Q 圖接近直線、殘差與配適值無明顯型態。</p></div>
           <div class="tabpane d-none" id="cp-prev"><div id="cp_preview"></div></div>
         </div></div>
@@ -101,7 +129,7 @@
 <section class="page d-none" id="page-lfq">
   <div class="row g-3">
     <aside class="col-lg-3"><div class="sidebar">
-      <h6>設定</h6>
+      <h6>體長與成長參數</h6>
       <label class="form-label">上傳體長資料（CSV／Excel）</label>
       <input class="form-control form-control-sm" type="file" id="lf_file" accept=".csv,.xlsx,.xls">
       <a href="#" class="small d-inline-block mt-1" id="lf_demo">或載入範例資料</a>
@@ -137,6 +165,7 @@
         <li class="nav-item"><a class="nav-link" data-tab="lf-boot" href="#">不確定性（Bootstrap）</a></li>
         <li class="nav-item"><a class="nav-link" data-tab="lf-mort" href="#">死亡率與開發率</a></li>
         <li class="nav-item"><a class="nav-link" data-tab="lf-ind" href="#">體長指標</a></li></ul></div>
+        <div class="data-status" role="status" id="lf_data">載入日期與體長。每列為一尾時，頻度欄請選「無」。</div>
         <div class="card-body">
           <div class="tabpane" id="lf-raw"><div class="plot" id="lf_rawplot" style="height:480px"></div><div id="lf_samples"></div></div>
           <div class="tabpane d-none" id="lf-par"><div id="lf_parbox"></div><div class="plot" id="lf_fit" style="height:520px"></div></div>
@@ -154,7 +183,7 @@
 <section class="page d-none" id="page-cmsy">
   <div class="row g-3">
     <aside class="col-lg-3"><div class="sidebar">
-      <h6>設定</h6>
+      <h6>漁獲量與先驗設定</h6>
       <label class="form-label">上傳漁獲量資料（需含年、漁獲量欄）</label>
       <input class="form-control form-control-sm" type="file" id="cm_file" accept=".csv,.xlsx,.xls">
       <a href="#" class="small d-inline-block mt-1" id="cm_demo">或載入範例資料</a>
@@ -185,9 +214,10 @@
         <li class="nav-item"><a class="nav-link" data-tab="cm-rk" href="#">r–k 分布</a></li>
         <li class="nav-item"><a class="nav-link" data-tab="cm-traj" href="#">資源狀態趨勢</a></li>
         <li class="nav-item"><a class="nav-link" data-tab="cm-kobe" href="#">Kobe 圖</a></li></ul></div>
+        <div class="data-status" role="status" id="cm_data">請載入至少 10 年連續的年漁獲量，每年一列。</div>
         <div class="card-body">
           <div class="tabpane" id="cm-est"><div class="alert alert-info py-2">CMSY 只用漁獲量，結果高度依賴先驗設定，僅適合作為初步判斷；有 CPUE 時請以 ⑤ 生物量模型為主。</div>
-            <div id="cm_est"></div><div class="plot" id="cm_catch" style="height:360px"></div>
+            <div id="cm_est"></div><div class="plot" id="cm_catchplot" style="height:360px"></div>
             <div class="btnrow"><button class="btn btn-sm btn-outline-secondary" id="cm_dl">下載結果（Excel）</button><button class="btn btn-sm btn-success rep-btn" data-mod="cm">生成評估報告（PDF）</button></div></div>
           <div class="tabpane d-none" id="cm-rk"><div class="plot" id="cm_rk" style="height:480px"></div></div>
           <div class="tabpane d-none" id="cm-traj"><div class="plot" id="cm_traj" style="height:420px"></div></div>
@@ -201,7 +231,7 @@
 <section class="page d-none" id="page-spm">
   <div class="row g-3">
     <aside class="col-lg-3"><div class="sidebar">
-      <h6>設定</h6>
+      <h6>漁獲量與豐度指標</h6>
       <label class="form-label">上傳漁獲量與指標（年、漁獲量、指標…）</label>
       <input class="form-control form-control-sm" type="file" id="jb_file" accept=".csv,.xlsx,.xls">
       <a href="#" class="small d-inline-block mt-1" id="jb_demo">或載入範例資料</a>
@@ -209,18 +239,18 @@
       <label class="form-label mt-2">指標觀測誤差</label>
       <div class="form-check"><input class="form-check-input" type="radio" name="jb_semode" id="jb_se1" value="cv" checked><label class="form-check-label" for="jb_se1">固定 CV</label></div>
       <div class="form-check"><input class="form-check-input" type="radio" name="jb_semode" id="jb_se2" value="file"><label class="form-check-label" for="jb_se2">上傳標準誤檔（log 尺度 SE）</label></div>
-      <div id="jb_cvbox"><input class="form-control form-control-sm" type="number" id="jb_cv" value="0.2" min="0.01" max="1" step="0.05"></div>
+      <div id="jb_cvbox"><input class="form-control form-control-sm" type="number" id="jb_cv" value="0.2" min="0.01" step="0.01" aria-label="固定 CV"></div>
       <div id="jb_sebox" class="d-none"><input class="form-control form-control-sm" type="file" id="jb_sefile" accept=".csv,.xlsx,.xls"><div class="small text-muted" id="jb_sestat">欄位需與指標同名</div></div>
       <label class="form-label mt-2">剩餘生產量模型</label>
       <select class="form-select form-select-sm" id="jb_model"><option value="Schaefer">Schaefer</option><option value="Fox">Fox</option><option value="Pella">Pella-Tomlinson（Bmsy/K = 0.4）</option></select>
       <div class="mt-2"><b>先驗設定</b></div>
       <div class="form-check"><input class="form-check-input" type="radio" name="jb_rmode" id="jb_r1" value="range" checked><label class="form-check-label" for="jb_r1">r：依韌性類別（範圍）</label></div>
-      <div class="form-check"><input class="form-check-input" type="radio" name="jb_rmode" id="jb_r2" value="lnorm"><label class="form-check-label" for="jb_r2">r：自訂（平均、log SD）</label></div>
+      <div class="form-check"><input class="form-check-input" type="radio" name="jb_rmode" id="jb_r2" value="lnorm"><label class="form-check-label" for="jb_r2">r：自訂（中位數、log SD）</label></div>
       <div id="jb_rres_box"><select class="form-select form-select-sm" id="jb_rres"><option>高</option><option selected>中</option><option>低</option><option>極低</option></select></div>
-      <div id="jb_rln_box" class="row g-2 d-none"><div class="col-6"><input class="form-control form-control-sm" type="number" id="jb_rmu" value="0.3" step="0.05" title="平均"></div><div class="col-6"><input class="form-control form-control-sm" type="number" id="jb_rsd" value="0.5" step="0.05" title="log SD"></div></div>
-      <div class="form-check mt-1"><input class="form-check-input" type="checkbox" id="jb_kcustom"><label class="form-check-label" for="jb_kcustom">自訂 K 先驗（否則為 8 × 最大漁獲量，CV 1）</label></div>
-      <div id="jb_kbox" class="row g-2 d-none"><div class="col-6"><input class="form-control form-control-sm" type="number" id="jb_kmu" placeholder="K 平均"></div><div class="col-6"><input class="form-control form-control-sm" type="number" id="jb_kcv" value="1" step="0.1" title="CV"></div></div>
-      <div class="row g-2 mt-1"><div class="col-6"><label class="form-label">起始 B/K 平均</label><input class="form-control form-control-sm" type="number" id="jb_psimu" value="0.9" step="0.05"></div>
+      <div id="jb_rln_box" class="row g-2 d-none"><div class="col-6"><input class="form-control form-control-sm" type="number" id="jb_rmu" value="0.3" step="0.05" title="中位數"></div><div class="col-6"><input class="form-control form-control-sm" type="number" id="jb_rsd" value="0.5" step="0.05" title="log SD"></div></div>
+      <div class="form-check mt-1"><input class="form-check-input" type="checkbox" id="jb_kcustom"><label class="form-check-label" for="jb_kcustom">自訂 K 先驗（預設中位數為 8 × 最大漁獲量，CV 1）</label></div>
+      <div id="jb_kbox" class="row g-2 d-none"><div class="col-6"><input class="form-control form-control-sm" type="number" id="jb_kmu" placeholder="K 中位數"></div><div class="col-6"><input class="form-control form-control-sm" type="number" id="jb_kcv" value="1" step="0.1" title="CV"></div></div>
+      <div class="row g-2 mt-1"><div class="col-6"><label class="form-label">起始 B/K 中位數</label><input class="form-control form-control-sm" type="number" id="jb_psimu" value="0.9" step="0.05"></div>
         <div class="col-6"><label class="form-label">CV</label><input class="form-control form-control-sm" type="number" id="jb_psicv" value="0.25" step="0.05"></div></div>
       <div class="mt-2"><b>MCMC 設定</b></div>
       <div class="form-check"><input class="form-check-input" type="checkbox" id="jb_quick" checked><label class="form-check-label" for="jb_quick">快速試算（正式評估請取消）</label></div>
@@ -246,14 +276,15 @@
         <li class="nav-item"><a class="nav-link" data-tab="jb-kobe" href="#">Kobe 圖</a></li>
         <li class="nav-item"><a class="nav-link" data-tab="jb-retro" href="#">回溯與預測能力</a></li>
         <li class="nav-item"><a class="nav-link" data-tab="jb-prj" href="#">漁獲量情境與風險</a></li></ul></div>
+        <div class="data-status" role="status" id="jb_data">年漁獲量須完整。豐度指標未觀測時填 NA，標準誤檔第一欄為年份。</div>
         <div class="card-body">
-          <div class="tabpane" id="jb-est"><div class="alert alert-secondary small py-2">本頁之模型依 JABBA（Winker et al. 2018）公開之模型結構、先驗與診斷標準，以 JavaScript 於瀏覽器內重新實作（MCMC 以 Metropolis-within-Gibbs 取代 JAGS），<b>非 JABBA 原套件</b>；以範例資料與 R 版 JABBA 比對，主要估計值差異約 1–2%（詳「關於」頁）。</div>
+          <div class="tabpane" id="jb-est"><div class="alert alert-secondary small py-2">本頁之模型依 JABBA（Winker et al. 2018）公開之模型結構、先驗與診斷標準，以 JavaScript 於瀏覽器內重新實作（MCMC 以 Metropolis-within-Gibbs 取代 JAGS），<b>非 JABBA 原套件</b>。收穫率 H = 年漁獲量／年初生物量，與瞬時漁獲死亡率 F 的定義不同。</div>
             <div id="jb_status"></div><div id="jb_est"></div>
             <div class="btnrow"><button class="btn btn-sm btn-outline-secondary" id="jb_dl">下載結果（Excel）</button><button class="btn btn-sm btn-success rep-btn" data-mod="spm">生成評估報告（PDF）</button></div></div>
           <div class="tabpane d-none" id="jb-diag"><p>依公開文獻之診斷標準逐項檢核；「未通過」項目應先調整模型設定，再解讀資源狀態。</p><div id="jb_diag"></div></div>
           <div class="tabpane d-none" id="jb-fit"><div class="plot" id="jb_fits" style="height:560px"></div></div>
           <div class="tabpane d-none" id="jb-res"><div class="plot" id="jb_resid" style="height:400px"></div><div class="plot" id="jb_runs" style="height:420px"></div>
-            <p class="text-muted small">runs test：陰影為 3σ 管制界限，綠色表示殘差隨機（p > 0.05），紅色表示殘差有系統性型態；紅點為超出 3σ 之離群值。</p></div>
+            <p class="text-muted small">runs test：陰影為 3σ 管制界限，綠色表示未檢出游程過少（單尾 p > 0.05），紅色表示須進一步檢查殘差型態。紅點為超出 3σ 之離群值。</p></div>
           <div class="tabpane d-none" id="jb-pp"><div class="plot" id="jb_pp" style="height:400px"></div></div>
           <div class="tabpane d-none" id="jb-trj"><div class="plot" id="jb_trj" style="height:600px"></div></div>
           <div class="tabpane d-none" id="jb-kobe"><div class="row g-3"><div class="col-xl-6"><div class="plot" id="jb_kobe" style="height:540px"></div></div><div class="col-xl-6"><div class="plot" id="jb_phase" style="height:540px"></div></div></div></div>
@@ -264,9 +295,12 @@
               <div class="col-md-3"><label class="form-label">預測年數</label><input class="form-control form-control-sm" type="number" id="jb_nyr" value="10" min="3" max="30"></div>
               <div class="col-md-4"><button class="btn btn-primary" id="jb_prjrun">執行預測</button></div></div>
             <div id="jb_prjnote" class="mt-2"></div><div class="plot" id="jb_prjplot" style="height:380px"></div>
-            <h6>各情境下「資源健康」（B ≥ Bmsy 且 F ≤ Fmsy）之機率</h6><div id="jb_pg"></div>
+            <h6>同時達到 B ≥ Bmsy 與 H ≤ Hmsy 的機率</h6><div id="jb_pg"></div>
+            <h6 class="mt-3">截至各年曾觸及生物量計算下限的比例</h6>
+            <p class="small text-muted">遞推值低於或等於 0.001 K 時啟用數值下限。比例越高，情境推估越需審慎，這項指標不代表滅絕機率。</p>
+            <div id="jb_floor"></div>
             <h6 class="mt-3">B ≥ Bmsy 之機率</h6><div id="jb_pb"></div>
-            <h6 class="mt-3">F ≤ Fmsy 之機率</h6><div id="jb_pf"></div>
+            <h6 class="mt-3">H ≤ Hmsy 之機率</h6><div id="jb_pf"></div>
             <div class="btnrow"><button class="btn btn-sm btn-outline-secondary" id="jb_prjdl">下載風險表（Excel）</button><button class="btn btn-sm btn-success rep-btn" data-mod="spm">生成評估報告（PDF）</button></div>
           </div>
         </div></div>
@@ -285,9 +319,13 @@
     <tr><td>CMSY</td><td>Schaefer 模型蒙地卡羅法（由桌面版 R 程式移植；非 CMSY++ 官方程式）</td><td>Froese et al. (2017)</td></tr>
     <tr><td>貝氏剩餘生產量模型</td><td>依 JABBA 公開之模型結構（狀態空間 Pella-Tomlinson 族、對數常態過程與觀測誤差、先驗分布、軟懲罰項）重新實作；MCMC 以 Metropolis-within-Gibbs（適應性區塊更新、非中心化過程偏差、Gibbs 指標尺度）取代 JAGS。診斷：Geweke、Heidelberger–Welch（coda 演算法）、Gelman–Rubin R̂、runs test、RMSE、SDNR、Mohn's ρ、MASE</td><td>Winker et al. (2018)；Carvalho et al. (2021)；Hurtado-Ferro et al. (2015)；Kell et al. (2016)</td></tr>
   </tbody></table>
-  <h5>與 R 版之比對驗證（範例資料）</h5>
+  <h5>1.1 版評估與判讀</h5>
+  <p>CPUE 以全期最常見的實際類別組合及連續欄位平均值為預測條件。每次模擬各自除以年別均值，再將各年中位數與區間按同一常數縮放。比較海況效果時兩個模型採同一批完整資料。參考 <a href="https://doi.org/10.1016/j.fishres.2023.106860">Hoyle 等（2024）</a>。</p>
+  <p>體長轉換漁獲曲線採下降段，Z 的區間以 t 分布計算，條件為固定成長參數及迴歸區間。參考 <a href="https://www.fao.org/4/x6845e/x6845e04.htm">FAO 漁業資源評估手冊</a>。</p>
+  <p>④⑤ 以年收穫率 H = C/B 表示漁撈壓力。④ 顯示符合條件且 r 位於可行組合上半部之樣本比例。⑤ 顯示貝氏事後機率。每次回溯都截斷漁獲、指標及標準誤，重新配適並預測下一年。MASE 採對數指標，與沿用前一年觀測的絕對誤差比較，僅配對連續兩年均有觀測的資料。</p>
+  <h5>1.0 版與 R 版之歷史比對（範例資料）</h5>
   <table class="table table-sm"><thead><tr><th>項目</th><th>網頁版</th><th>R 版</th></tr></thead><tbody id="about_valid"></tbody></table>
-  <p class="small text-muted">CPUE 標準化之模型統計、ANOVA 與因子貢獻與 R 完全一致；ELEFAN 資料重整（ASP）與計分（Rn）、漁獲曲線、經驗式 M、體長指標與 TropFishR 完全一致。隨機抽樣結果（信賴區間、MCMC、Bootstrap、CMSY）因亂數不同會有些微差異。</p>
+  <p class="small text-muted">此為先前版本的單一模擬案例。新版調整了 CPUE 規格化、收斂檢核與回溯方法，表中差異不能用來推論其他魚種或新版的估計精度。</p>
   <h5>授權與第三方元件</h5>
   <p>本系統程式碼以 <b>GNU GPL 第 3 版</b>釋出。介面使用 Bootstrap（MIT）、Plotly.js（MIT）、SheetJS Community Edition（Apache-2.0）。演算法參考之開源套件：TropFishR（GPL-3）、JABBA（EUPL-1.2）、GA（GPL-2+）、coda（GPL-2+）；本系統為獨立撰寫之 JavaScript 實作，未包含上述套件之程式碼檔案。未使用、參考或檢視任何商業軟體之原始碼。</p>
   <h5>免責聲明</h5>
@@ -342,13 +380,13 @@
 <script src="vendor/bootstrap.bundle.min.js"></script>
 <script src="vendor/plotly-basic.min.js"></script>
 <script src="vendor/xlsx.full.min.js"></script>
-<script src="js/core/util.js"></script>
-<script src="js/core/cpue.js"></script>
-<script src="js/core/lfq.js"></script>
-<script src="js/core/cmsy.js"></script>
-<script src="js/core/spm.js"></script>
-<script src="js/charts.js"></script>
-<script src="js/report.js"></script>
-<script src="js/app.js"></script>
+<script src="js/core/util.js?v=1.1.0"></script>
+<script src="js/core/cpue.js?v=1.1.0"></script>
+<script src="js/core/lfq.js?v=1.1.0"></script>
+<script src="js/core/cmsy.js?v=1.1.0"></script>
+<script src="js/core/spm.js?v=1.1.0"></script>
+<script src="js/charts.js?v=1.1.0"></script>
+<script src="js/report.js?v=1.1.0"></script>
+<script src="js/app.js?v=1.1.0"></script>
 </body>
 </html>

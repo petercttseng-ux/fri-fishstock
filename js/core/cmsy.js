@@ -32,10 +32,17 @@
    */
   FS.cmsyRun = function (o) {
     const rng = U.rng(o.seed || 42), n = o.n || 20000, sigR = o.sigR || 0.1;
-    const year = [], C = [];
-    o.year.forEach((y, i) => { if (Number.isFinite(o.catch[i])) { year.push(y); C.push(o.catch[i]); } });
-    const ny = year.length;
-    if (ny < 10) throw new Error('漁獲量時間序列太短（少於 10 年）。');
+    const year = o.year, C = o.catch, ny = year.length;
+    U.checkCatch(year, C, 10);
+    U.rangeCheck(o.r_range, 'r');
+    if (o.k_range) U.rangeCheck(o.k_range, 'k');
+    U.rangeCheck(o.bk_start, '起始年 B/k', 1.1);
+    U.rangeCheck(o.bk_end, '末年 B/k', 1.1);
+    if (o.bk_int) {
+      U.rangeCheck(o.bk_int, '中間年 B/k', 1.1);
+      if (!year.slice(1, -1).includes(o.bk_int_year)) throw new Error('中間年須位於起始年與末年之間。');
+    }
+    if (!Number.isInteger(n) || n < 1 || n > 200000 || n * ny > 30000000) throw new Error('抽樣組數無效或超過記憶體預算，請降低組數。');
     const maxc = U.max(C), rr = o.r_range;
     let kr = o.k_range;
     if (!kr) { kr = [maxc / rr[1], 4 * maxc / rr[0]]; if (o.bk_end[1] <= 0.5) kr[0] = Math.max(kr[0], 2 * maxc / rr[1]); }
@@ -71,8 +78,8 @@
     const FF = sel.map((i, s) => Array.from({ length: ny }, (_, t) => (C[t] / b[i][t]) / Fmsy[s]));
     const q = (M) => Array.from({ length: ny }, (_, t) => { const col = M.map(row => row[t]); return [year[t]].concat(U.q3(col)); });
     const last = (M) => M.map(row => row[ny - 1]);
-    const est = [['r', rs], ['k', ks], ['MSY', msy], ['Bmsy', Bmsy], ['Fmsy', Fmsy],
-                 [`B/Bmsy（${year[ny - 1]}）`, last(BB)], [`F/Fmsy（${year[ny - 1]}）`, last(FF)]]
+    const est = [['r', rs], ['k', ks], ['MSY', msy], ['Bmsy', Bmsy], ['Hmsy', Fmsy],
+                 [`B/Bmsy（${year[ny - 1]}）`, last(BB)], [`H/Hmsy（${year[ny - 1]}）`, last(FF)]]
       .map(([nm, v]) => ({ 參數: nm, 中位數: U.signif(U.median(v), 4), '2.5%': U.signif(U.quantile(v, 0.025), 4), '97.5%': U.signif(U.quantile(v, 0.975), 4) }));
     // r–k 散布圖用（抽樣顯示最多 4000 點）
     const step = Math.max(1, Math.floor(n / 4000)), allIdx = []; for (let i = 0; i < n; i += step) allIdx.push(i);

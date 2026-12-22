@@ -1,5 +1,5 @@
 const FS = require('./load')('util.js', 'cpue.js', 'lfq.js', 'cmsy.js', 'spm.js'); const U = FS.util; const fs = require('fs'), path = require('path');
-const rng = U.rng(7); const T = (name, f) => { const t0 = Date.now(); try { const r = f(); console.log('OK  ', name, (Date.now() - t0) + 'ms', r || ''); } catch (e) { console.log('FAIL', name, e.message); } };
+const rng = U.rng(7); const T = (name, f) => { const t0 = Date.now(); try { const r = f(); console.log('OK  ', name, (Date.now() - t0) + 'ms', r || ''); } catch (e) { process.exitCode = 1; console.log('FAIL', name, e.message); } };
 // 1) 體長：30 萬尾、每列一尾（無頻度欄）
 const rows = [['date', 'length_cm']]; const months = ['2016-01-15', '2016-03-15', '2016-05-15', '2016-07-15', '2016-09-15', '2016-11-15'];
 for (let i = 0; i < 300000; i++) rows.push([months[i % 6], (20 + 100 * rng.unif()).toFixed(1)]);
@@ -9,7 +9,7 @@ T('LFQ ELEFAN', () => FS.lfq.elefan(l, { MA: 7, Linf_range: [100, 160], K_range:
 T('LFQ catch curve + indicators', () => { const cc = FS.lfq.catchCurve(l, 130, 0.3, 0.3); FS.lfq.indicators(l, 130, 0.3, 0.3, 60); return 'Z=' + cc.Z.toFixed(3); });
 // 2) CPUE：20 萬筆
 const cr = [['year', 'area', 'season', 'depth', 'catch', 'effort']];
-for (let i = 0; i < 200000; i++) { const y = 2000 + (i % 25); cr.push([y, 'A' + (i % 5), 'S' + (i % 4), (50 + 200 * rng.unif()).toFixed(0), rng.unif() < 0.2 ? 0 : (Math.exp(2 - 0.03 * (y - 2000) + 0.5 * rng.norm())).toFixed(3), (1000 + 2000 * rng.unif()).toFixed(0)]); }
+for (let i = 0; i < 200000; i++) { const y = 2000 + (i % 25); cr.push([y, 'A' + (Math.floor(i / 25) % 5), 'S' + (i % 4), (50 + 200 * rng.unif()).toFixed(0), rng.unif() < 0.2 ? 0 : (Math.exp(2 - 0.03 * (y - 2000) + 0.5 * rng.norm())).toFixed(3), (1000 + 2000 * rng.unif()).toFixed(0)]); }
 const ctab = U.rowsToTable(cr);
 T('CPUE delta 200k rows', () => FS.cpueStandardize(ctab, { year: 'year', catchCol: 'catch', effortCol: 'effort', factors: ['area', 'season'], covars: ['depth'], interact: ['area', 'season'], method: 'delta', nsim: 500 }).index.length + ' yrs');
 // 3) CMSY 20 萬組

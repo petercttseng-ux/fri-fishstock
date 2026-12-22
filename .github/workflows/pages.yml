@@ -22,6 +22,7 @@ jobs:
         run: |
           node test/t_cpue.js
           node test/t_lfq.js
+          node --test test/assessment.test.js
   deploy:
     needs: test
     runs-on: ubuntu-latest

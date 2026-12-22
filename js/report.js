@@ -16,10 +16,10 @@
   const P = (...a) => `<p>${a.join('')}</p>`;
   const fin = Number.isFinite;
   const f2 = (x, d = 2) => fin(x) ? x.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d }) : '—';
-  const fbig = x => fin(x) ? Math.round(x).toLocaleString('en-US') : '—';
+  const fbig = x => fin(x) ? x.toLocaleString('en-US', { maximumSignificantDigits: 7 }) : '—';
   const fsig = (x, s = 3) => fin(x) ? Number(x.toPrecision(s)).toLocaleString('en-US', { maximumFractionDigits: 10 }) : '—';
   const fpct = (x, d = 0) => fin(x) ? (100 * x).toFixed(d) + '%' : '—';
-  const sgn = v => (v >= 0 ? '+' : '') + Math.round(100 * v) + '%';
+  const sgn = U.pctLabel;
 
   // ---------------------------------------------------------------- 圖表（以代碼編號，最後依版面順序重編）
   function ctx() { return { fig: 0, tab: 0, jobs: [] }; }
@@ -50,16 +50,12 @@
   // ---------------------------------------------------------------- 狀態判定
   function zone(b, f) {
     if (!fin(b) || !fin(f)) return { key: 'na', label: '無法判定', text: '資源狀態無法判定' };
-    if (b >= 1 && f <= 1) return { key: 'green', label: '綠區（健康）', text: '資源未呈過漁狀態（B ≥ Bmsy），亦無過度漁撈進行中（F ≤ Fmsy）' };
-    if (b < 1 && f > 1) return { key: 'red', label: '紅區（過漁且過度漁撈）', text: '資源呈過漁狀態（B < Bmsy），且過度漁撈仍在進行（F > Fmsy）' };
-    if (b < 1) return { key: 'yellow', label: '黃區（資源過低）', text: '資源呈過漁狀態（B < Bmsy），惟目前漁撈壓力未超過 Fmsy，資源具回復潛力' };
-    return { key: 'orange', label: '橘區（正在過度漁撈）', text: '資源量仍高於 Bmsy，但過度漁撈正在進行（F > Fmsy），若持續將使資源下降' };
+    const key = b >= 1 ? (f <= 1 ? 'green' : 'orange') : (f <= 1 ? 'yellow' : 'red');
+    const label = { green: '綠區', orange: '橘區', yellow: '黃區', red: '紅區' }[key];
+    return { key, label, text: '兩項中位數落在' + label + '（' + (b >= 1 ? 'B ≥ Bmsy' : 'B < Bmsy') + '、' +
+      (f <= 1 ? 'H ≤ Hmsy' : 'H > Hmsy') + '）' };
   }
-  function kprob(bb, ff) {
-    let g = 0, y = 0, o = 0, r = 0, pB = 0, pF = 0, n = 0;
-    bb.forEach((b, i) => { const f = ff[i]; if (!fin(b) || !fin(f)) return; n++; if (b >= 1) pB++; if (f <= 1) pF++; if (b >= 1 && f <= 1) g++; else if (b < 1 && f <= 1) y++; else if (b >= 1) o++; else r++; });
-    return { green: g / n, yellow: y / n, orange: o / n, red: r / n, pB: pB / n, pF: pF / n };
-  }
+  const kprob = U.kobeProb;
 
   // ---------------------------------------------------------------- 各章節
   function secCatch(c, year, C, unit) {
@@ -88,20 +84,34 @@
     const T2 = tab(c, r.anova_pos, r.method === 'delta' ? '正值 CPUE 模型之變數顯著性（逐項移除檢定）' : '各變數之顯著性（逐項移除檢定）');
     const F2 = fig(c, G.cpueResid(r), 'CPUE 標準化模型之殘差診斷', null, 7.4, 2.8, true);
     const r2 = (r.fit_stats.find(s => /R²/.test(s.項目)) || {}).數值;
-    const method = '<h3>【CPUE 標準化】</h3>' + P(`以作業層級資料（${fbig(r.n)} 筆）進行 CPUE 標準化，採用${model}。`,
-      vars.length ? `模型除年別外，納入${vars.join('、')}等解釋變數` : '模型僅含年別效應', `（模型式：${esc(r.formula.join('；'))}）`,
+    let method = '<h3>【CPUE 標準化】</h3>' + P(`以作業層級資料（${fbig(r.n)} 筆）進行 CPUE 標準化，採用${model}。`,
+      vars.length ? `模型除年別外，納入${esc(vars.join('、'))}等解釋變數` : '模型僅含年別效應', `（模型式：${esc(r.formula.join('；'))}）`,
       fin(r2) ? `，調整後 R² 為 ${Number(r2).toFixed(3)}。` : '。',
       `年別標準化指標以模型參數之多變量常態模擬（${fbig(m.nsim || 1000)} 次）求得中位數及 95% 信賴區間（表 ${T1.n}、表 ${T2.n}）。`, esc(r.note));
+    const rejected = Object.entries(r.rejected).filter(([, n]) => n).map(([k,n]) => k + ' ' + n + ' 筆');
+    const outside = idx.filter(row => row.referenceN === 0).map(row => row.year);
+    method += P('原始資料 ' + fbig(r.rawN) + ' 筆，排除 ' + fbig(r.rawN - r.n) + ' 筆。' + (rejected.length ? rejected.join('、') + '。' : ''),
+      r.reference ? '固定預測條件為 ' + esc(r.reference) + '。' : '',
+      outside.length ? outside.join('、') + ' 年無參考類別組合，估計需外推。' : '',
+      '名目 CPUE 採各次作業之算術平均。相對指標按各模擬次數分別規格化後彙整。');
+    if (r.comparison) {
+      const last = r.comparison.at(-1);
+      const env = fig(c, G.environment(r), '納入「' + r.environment + '」前後的相對指標，使用相同作業樣本。');
+      method += '<h3>【漁海況敏感度】</h3>' + P('兩模型使用相同完整資料，僅改變是否納入「' + esc(r.environment) +
+        '」。' + last.年 + ' 年相對 CPUE 從 ' + last.未納入.toFixed(3) + ' 變為 ' + last.納入後.toFixed(3) +
+        '（' + last['指標變動(%)'].toFixed(2) + '%）。此為模型敏感度比較，無法據此推論因果。' +
+        '固定預測值超出該年觀測範圍的年份共 ' + r.comparison.filter(x => x.全期均值位置 === '超出該年範圍').length + ' 年。') + env.html;
+    }
     const rel = idx.map(d => d.std_rel), yrs = idx.map(d => d.year), last3 = U.mean(rel.slice(-3)), k = Math.min(10, n);
     const sl = U.simpleLm(yrs.slice(-k), rel.slice(-k).map(Math.log)).b;
     const trend = !fin(sl) ? '' : sl > 0.02 ? '呈增加趨勢' : sl < -0.02 ? '呈減少趨勢' : '大致持平';
-    const status = '<h3>【豐度指標】</h3>' + P(`標準化 CPUE 於 ${yrs[U.argmax(rel)]} 年達最高、${yrs[rel.indexOf(U.min(rel))]} 年最低（圖 ${F1.n}）。最近 3 年（${yrs[Math.max(0, n - 3)]}～${yrs[n - 1]} 年）之平均相對指標為 ${last3.toFixed(2)}，`,
-      `為全期平均之 ${(100 * last3).toFixed(0)}%、歷年最高值之 ${(100 * last3 / U.max(rel)).toFixed(0)}%；近 ${k} 年指標${trend}（年變化率約 ${(100 * (Math.exp(sl) - 1)).toFixed(1)}%）。`,
+    const status = '<h3>【豐度指標】</h3>' + P(`標準化 CPUE 於 ${yrs[U.argmax(rel)]} 年達最高、${yrs[rel.indexOf(U.min(rel))]} 年最低（圖 ${F1.n}）。最近 ${Math.min(3,n)} 個有資料年份（${yrs[Math.max(0, n - 3)]}～${yrs[n - 1]} 年）之平均相對指標為 ${last3.toFixed(2)}，`,
+      `為全期平均之 ${(100 * last3).toFixed(0)}%、歷年最高值之 ${(100 * last3 / U.max(rel)).toFixed(0)}%；近 ${k} 個有資料年份的指標${trend}（年變化率約 ${(100 * (Math.exp(sl) - 1)).toFixed(1)}%）。`,
       `殘差分布及常態 Q-Q 圖如圖 ${F2.n}，應確認殘差大致對稱且無明顯型態，指標方可作為資源量之相對指數。`) + F1.html + T1.html + T2.html + F2.html;
-    return { method, status, advice: `標準化 CPUE 近 ${k} 年${trend}，最近 3 年平均為全期平均之 ${(100 * last3).toFixed(0)}%。CPUE 未必與資源量成正比（如漁場集中、漁具效率提升），建議與其他資料（體長組成、科學調查）交叉比對。`,
-      refs: ['Maunder, M.N. and Punt, A.E. 2004. Standardizing catch and effort data: a review of recent approaches. Fish. Res., 70: 141-159.'].concat(r.method === 'delta' ? ['Lo, N.C.H., Jacobson, L.D. and Squire, J.L. 1992. Indices of relative abundance from fish spotter data based on delta-lognormal models. Can. J. Fish. Aquat. Sci., 49: 2515-2526.'] : []),
+    return { method, status, advice: `標準化 CPUE 近 ${k} 個有資料年份${trend}，最近 ${Math.min(3,n)} 個有資料年份平均為全期平均之 ${(100 * last3).toFixed(0)}%。CPUE 未必與資源量成正比（如漁場集中、漁具效率提升），建議與其他資料（體長組成、科學調查）交叉比對。`,
+      refs: ['Hoyle, S.D. et al. 2024. Catch per unit effort modelling for stock assessment: A summary of good practices. Fisheries Research 269, 106860. doi:10.1016/j.fishres.2023.106860', 'Maunder, M.N. and Punt, A.E. 2004. Standardizing catch and effort data: a review of recent approaches. Fish. Res., 70: 141-159.'].concat(r.method === 'delta' ? ['Lo, N.C.H., Jacobson, L.D. and Squire, J.L. 1992. Indices of relative abundance from fish spotter data based on delta-lognormal models. Can. J. Fish. Aquat. Sci., 49: 2515-2526.'] : []),
       name: r.method === 'delta' ? 'CPUE 標準化（Delta 對數常態 GLM）' : 'CPUE 標準化（對數常態 GLM）',
-      sum: `標準化 CPUE 近 ${k} 年${trend}（最近 3 年平均為全期平均之 ${(100 * last3).toFixed(0)}%）` };
+      sum: `標準化 CPUE 近 ${k} 個有資料年份${trend}（最近 ${Math.min(3,n)} 個有資料年份平均為全期平均之 ${(100 * last3).toFixed(0)}%）` };
   }
 
   function secLfq(c, m) {
@@ -110,7 +120,7 @@
     const F2 = fig(c, G.lfqFit(l, p, s.MA), 'ELEFAN 重組體長頻度與估計之成長曲線', '紅色曲線為依估計成長參數推算之世代成長軌跡。', 7.4, 4, true);
     let btTxt = '', TB = { html: '', n: '{{T0}}' };
     if (bt) {
-      TB = tab(c, bt.summary, `成長參數之 Bootstrap 估計（${bt.draws.length} 次重抽樣）`);
+      TB = tab(c, bt.summary, `成長參數之 Bootstrap 估計（成功 ${bt.draws.length}／${bt.requested} 次）`);
       btTxt = `以 Bootstrap 重抽樣評估不確定性，L∞ 之 95% 區間為 ${f2(bt.summary[0]['2.5%'], 1)}～${f2(bt.summary[0]['97.5%'], 1)} cm，K 為 ${f2(bt.summary[1]['2.5%'], 3)}～${f2(bt.summary[1]['97.5%'], 3)} 年⁻¹（表 ${TB.n}）。`;
     }
     const bf = Object.keys(r.boundary_flag).filter(k => r.boundary_flag[k]).map(k => k === 'Linf' ? 'L∞' : 'K');
@@ -126,16 +136,16 @@
       const F3 = fig(c, G.catchCurve(cc), '體長轉換漁獲曲線');
       const IT = tab(c, mo.ind.table, '體長指標（Froese 2004）');
       const E = cc.E;
-      const ej = !fin(E) ? '' : E > 0.5 ? '高於 Gulland（1971）建議之 0.5，顯示漁撈死亡可能偏高，資源有過度利用之虞' : E > 0.4 ? '介於 0.4～0.5，接近 Patterson（1992）建議上限，宜審慎利用' : '低於 0.4，漁撈壓力尚屬適度';
       const pm = mo.ind;
-      status = '<h3>【死亡率與開發率】</h3>' + P(`以體長轉換漁獲曲線估計全死亡係數 Z = ${cc.Z.toFixed(3)}（±${(1.96 * cc.se).toFixed(3)}，95%）年⁻¹（圖 ${F3.n}），扣除自然死亡後之漁撈死亡係數 F = ${cc.F.toFixed(3)} 年⁻¹，開發率 E = F/Z = ${E.toFixed(2)}，${ej}。`,
+      const mortality = fin(E) ? '漁撈死亡係數 F = ' + cc.F.toFixed(3) + ' 年⁻¹，開發率 E = F/Z = ' + E.toFixed(2) + '。' : '';
+      status = '<h3>【死亡率與開發率】</h3>' + P(`以體長組 ${cc.reg_int[0] + 1}～${cc.reg_int[1] + 1} 進行下降段迴歸，估計 Z = ${cc.Z.toFixed(3)} 年⁻¹（95% 信賴區間 ${(cc.Z - cc.halfWidth).toFixed(3)}～${(cc.Z + cc.halfWidth).toFixed(3)}，自由度 ${cc.df}，圖 ${F3.n}）。此區間未納入成長參數或 M 的不確定性。`, mortality, cc.warnings.join(''),
         fin(cc.L50) ? `推估 50% 選擇體長 L50 為 ${cc.L50.toFixed(1)} cm。` : '', `依 Beverton（1992）之理論最佳漁獲體長 Lopt 為 ${pm.Lopt.toFixed(1)} cm；`,
         `漁獲中位於 Lopt ±10% 之比例（P_opt）為 ${(100 * pm.popt).toFixed(1)}%，大型魚比例（P_mega）為 ${(100 * pm.pmega).toFixed(1)}%，`,
-        fin(pm.pmat) ? `已成熟個體比例（P_mat）為 ${(100 * pm.pmat).toFixed(1)}%（表 ${IT.n}）。` : `詳表 ${IT.n}。`) + F3.html + IT.html;
-      if (fin(E)) advice.push(`體長頻度分析之開發率 E = ${E.toFixed(2)}，${ej}。`);
-      if (fin(pm.pmat) && pm.pmat < 0.9) advice.push(`漁獲物中已成熟個體比例僅 ${(100 * pm.pmat).toFixed(0)}%，未成熟魚漁獲比例偏高，可考慮以最小體長限制或漁具網目調整保護幼魚。`);
-      if (pm.pmega < 0.3) advice.push(`大型魚比例（P_mega）為 ${(100 * pm.pmega).toFixed(0)}%，低於 Froese（2004）建議之 30～40%，大型親魚可能不足。`);
-      sum += `；M = ${mo.M.toFixed(3)}、F = ${cc.F.toFixed(3)}、開發率 E = ${E.toFixed(2)}`;
+        fin(pm.pmat) ? `體長達 Lm50 的比例（P_mat）為 ${(100 * pm.pmat).toFixed(1)}%（表 ${IT.n}）。` : `詳表 ${IT.n}。`) + F3.html + IT.html;
+      if (cc.warnings.length) advice.push(cc.warnings.join(''));
+      else advice.push('解讀開發率前請檢查漁具選擇性、加入量變動及所採自然死亡率。');
+      if (fin(pm.pmat)) advice.push('體長達 Lm50 的比例為 ' + fpct(pm.pmat, 1) + '，實際成熟比例需搭配成熟曲線或性腺觀測。');
+      sum += '；M = ' + mo.M.toFixed(3) + '、Z = ' + cc.Z.toFixed(3) + '。' + mortality + cc.warnings.join('');
     }
     const refs = ['Mildenberger, T.K., Taylor, M.H. and Wolff, M. 2017. TropFishR: an R package for fisheries analysis with length-frequency data. Methods Ecol. Evol., 8: 1520-1527.',
       'Pauly, D. 1980. On the interrelationships between natural mortality, growth parameters, and mean environmental temperature in 175 fish stocks. ICES J. Mar. Sci., 39: 175-192.',
@@ -147,42 +157,46 @@
 
   function secCmsy(c, m, unit) {
     const r = m.res, pr = r.priors, ny = r.year.length, yl = r.year[ny - 1], e = r.est, g = (i, k) => e[i][k || '中位數'];
-    const pb = kprob(r.BB_last, r.FF_last), b = g(5), f = g(6), z = zone(b, f);
+    const pb = kprob(r.BB_last, r.FF_last), b = U.median(r.BB_last), f = U.median(r.FF_last), z = zone(b, f);
     const ET = tab(c, e, 'CMSY 之參數與參考點估計值', '中位數與 95% 區間。');
     const F1 = fig(c, G.cmsyRK(r), 'CMSY 之 r–k 可行組合分布', null, 4.8, 3.6);
-    const F2 = fig(c, G.ratios(r.year, r.BBmsy, r.FFmsy), `CMSY 推估之 B/Bmsy 與 F/Fmsy（${r.year[0]}～${yl} 年）`, '實線為中位數，陰影為 95% 區間；虛線為參考點（= 1）。', 7.4, 3, true);
-    const F3 = fig(c, G.kobe(r.year, r.BBmsy.map(v => v[2]), r.FFmsy.map(v => v[2]), r.BB_last, r.FF_last, 'Kobe 資源狀態圖（CMSY）'), `CMSY 之 Kobe 圖（最近年 ${yl} 年之點為事後抽樣分布）`, null, 4.6, 4.4);
+    const F2 = fig(c, G.ratios(r.year, r.BBmsy, r.FFmsy), `CMSY 推估之 B/Bmsy 與 H/Hmsy（${r.year[0]}～${yl} 年）`, '實線為中位數，陰影為 95% 區間；虛線為參考點（= 1）。', 7.4, 3, true);
+    const F3 = fig(c, G.kobe(r.year, r.BBmsy.map(v => v[2]), r.FFmsy.map(v => v[2]), r.BB_last, r.FF_last, 'Kobe 資源狀態圖（CMSY）'), `CMSY 之 Kobe 圖（最近年 ${yl} 年之點為選用的可行組合）`, null, 4.6, 4.4);
     const method = '<h3>【漁獲量模型（CMSY）】</h3>' + P(`僅以 ${r.year[0]}～${yl} 年之漁獲量資料，依 Froese et al.（2017）之 CMSY 方法（Schaefer 剩餘生產量模型之蒙地卡羅法），`,
       `自先驗分布抽取 ${fbig(r.n_draw)} 組 r–k 組合，篩選出可使資源量軌跡符合起始年 B/k（${pr.start[0]}～${pr.start[1]}）與末年 B/k（${pr.end[0]}～${pr.end[1]}）先驗之可行組合 ${fbig(r.n_viable)} 組（圖 ${F1.n}）。`,
-      `r 之先驗範圍為 ${pr.r[0]}～${pr.r[1]}。`, pr.int ? `另設定 ${pr.int_year} 年之 B/k 為 ${pr.int[0]}～${pr.int[1]}。` : '') + F1.html;
+      `取可行組合中 r 不低於中位數者 ${r.sel_r.length} 組彙整。以年收穫率 H = C/B 表示漁撈壓力。r 之先驗範圍為 ${pr.r[0]}～${pr.r[1]}。`, pr.int ? `另設定 ${pr.int_year} 年之 B/k 為 ${pr.int[0]}～${pr.int[1]}。` : '') + F1.html;
     const status = '<h3>【資源狀態（CMSY）】</h3>' + P(`CMSY 估計之 MSY 為 ${fsig(g(2))} ${unit}（95% 區間 ${fsig(g(2, '2.5%'))}～${fsig(g(2, '97.5%'))}），Bmsy 為 ${fsig(g(3))} ${unit}（表 ${ET.n}）。`,
-      `最近年（${yl} 年）之 B/Bmsy 中位數為 ${b.toFixed(2)}（${g(5, '2.5%').toFixed(2)}～${g(5, '97.5%').toFixed(2)}），F/Fmsy 為 ${f.toFixed(2)}（${g(6, '2.5%').toFixed(2)}～${g(6, '97.5%').toFixed(2)}），${z.text}（圖 ${F2.n}、圖 ${F3.n}）。`,
-      `依事後分布，位於綠區之機率為 ${fpct(pb.green)}，B ≥ Bmsy 之機率 ${fpct(pb.pB)}，F ≤ Fmsy 之機率 ${fpct(pb.pF)}。`, 'CMSY 僅使用漁獲量資料，結果高度依賴韌性及 B/k 先驗之設定，宜視為初步評估。') + ET.html + F2.html + F3.html;
-    return { method, status, zone: z, advice: `CMSY 初步評估顯示${z.text}（綠區機率 ${fpct(pb.green)}）。`,
+      `最近年（${yl} 年）之 B/Bmsy 中位數為 ${b.toFixed(2)}（${g(5, '2.5%').toFixed(2)}～${g(5, '97.5%').toFixed(2)}），H/Hmsy 為 ${f.toFixed(2)}（${g(6, '2.5%').toFixed(2)}～${g(6, '97.5%').toFixed(2)}），${z.text}（圖 ${F2.n}、圖 ${F3.n}）。`,
+      `選用組合中，綠區佔 ${fpct(pb.green)}，B ≥ Bmsy 佔 ${fpct(pb.pB)}，H ≤ Hmsy 佔 ${fpct(pb.pF)}。此為條件篩選後的組合比例。`, 'CMSY 僅使用漁獲量資料，結果高度依賴韌性及 B/k 先驗之設定，宜視為初步評估。') + ET.html + F2.html + F3.html;
+    return { method, status, zone: z, advice: `CMSY 選用組合中綠區佔 ${fpct(pb.green)}。宜檢查先驗敏感度並與獨立調查比對。`,
       refs: ['Froese, R., Demirel, N., Coro, G., Kleisner, K.M. and Winker, H. 2017. Estimating fisheries reference points from catch and resilience. Fish Fish., 18: 506-526.'],
-      name: 'CMSY（漁獲量模型）', sum: `CMSY：${yl} 年 B/Bmsy = ${b.toFixed(2)}、F/Fmsy = ${f.toFixed(2)}，${z.label}` };
+      name: 'CMSY（漁獲量模型）', sum: `CMSY：${yl} 年 B/Bmsy = ${b.toFixed(2)}、H/Hmsy = ${f.toFixed(2)}，${z.label}` };
   }
 
   function secSpm(c, m, unit) {
     const fit = m.fit, s = m.set || {}, ts = fit.timeseries, e = fit.estimates, N = fit.yr.length, yl = fit.yr[N - 1];
     const b = e['B_Bmsy.cur'].mu, fh = e['H_Hmsy.cur'].mu, z = zone(b, fh), pb = kprob(fit.kobe.stock, fit.kobe.harvest);
+    const caution = FS.spm.cautions(fit, m.diag, s);
+    const warning = caution.length ? '僅供探索（' + caution.join('、') + '），不宜據此設定漁獲限額。' : '';
     const mlab = { Schaefer: 'Schaefer', Fox: 'Fox', Pella: 'Pella-Tomlinson' }[fit.model] || fit.model;
     const F1 = fig(c, G.spmFits(fit), '豐度指標之觀測值與模型配適值', '點為觀測值（誤差線為 95% 觀測誤差），線與陰影為配適值中位數及 95% 區間。', 7.4, 1.6 + 1.7 * fit.names.length, true);
     const pr = fit.prior;
     const method = '<h3>【生物量模型（貝氏狀態空間剩餘生產量模型）】</h3>' + P(`資源解析採用貝氏狀態空間剩餘生產量模型，模型結構、先驗分布與診斷依 JABBA（Winker et al. 2018）之公開模型規格，於本系統以 JavaScript 重新實作（MCMC 採 Metropolis-within-Gibbs 抽樣），生產函數為 ${mlab} 型（形狀參數 m = ${fit.m}）。`,
-      `輸入資料為 ${fit.yr[0]}～${yl} 年之年漁獲量及 ${fit.names.length} 組豐度指標（${fit.names.join('、')}；圖 ${F1.n}）`,
-      s.semode === 'file' ? '，指標之觀測誤差採用 CPUE 標準化所得之 log 尺度標準誤，另估計額外觀測變異。' : `，各指標之觀測誤差設為 CV = ${s.cv ?? '—'}，另估計額外觀測變異。`,
+      `輸入資料為 ${fit.yr[0]}～${yl} 年之年漁獲量及 ${fit.names.length} 組豐度指標（${esc(fit.names.join('、'))}；圖 ${F1.n}）`,
+      '。以年收穫率 H = 年漁獲量／年初生物量表示壓力，與瞬時漁獲死亡率 F 有別。',
+      s.uploadedIndices ? (s.semode === 'file' ? '上傳指標採對應的 log SE。' : '上傳指標採固定 CV = ' + s.cv + '。') : '',
+      s.useExtra ? '轉入的標準化 CPUE 使用其相對指標 log SE。' : '', '模型另估計額外觀測變異。',
       `r 之先驗分布為對數常態（中位數 ${fsig(Math.exp(pr.lr))}，log SD ${pr.sdr.toFixed(3)}${pr.rDist === 'range' ? `，由範圍 ${pr.rRaw[0]}～${pr.rRaw[1]} 換算` : ''}），`,
-      `K 之先驗平均 ${fbig(pr.Kmean)}（CV ${pr.Kcv}），起始年資源量相對於 K 之比值（ψ）先驗平均 ${pr.psiRaw[0]}（CV ${pr.psiRaw[1]}）。`,
+      `K 之先驗中位數 ${fsig(pr.Kmedian, 6)}（CV ${pr.Kcv}），起始年資源量相對於 K 之比值（ψ）先驗中位數 ${pr.psiRaw[0]}（CV ${pr.psiRaw[1]}）。`,
       s.quick ? 'MCMC 採快速試算設定（抽樣數較少），結果僅供參考。' : `MCMC 抽樣 ${fbig(fit.mcmc.ni)} 次、燒入期 ${fbig(fit.mcmc.nb)}、抽稀 ${fit.mcmc.nt}、${fit.mcmc.nc} 條鏈。`) + F1.html;
     const ET = tab(c, FS.spm.estimatesTable(fit), '主要參數與參考點估計值', '中位數與 95% 信用區間。');
     const q = k => ts[k].map((v, i) => [fit.yr[i], v.lci, v.mu, v.uci]);
-    const F2 = fig(c, G.ratios(fit.yr, q('BBmsy'), q('FFmsy')), `推估之 B/Bmsy 與 F/Fmsy（${fit.yr[0]}～${yl} 年）`, '實線為中位數，陰影為 95% 信用區間；虛線為參考點（= 1）。', 7.4, 3, true);
+    const F2 = fig(c, G.ratios(fit.yr, q('BBmsy'), q('FFmsy')), `推估之 B/Bmsy 與 H/Hmsy（${fit.yr[0]}～${yl} 年）`, '實線為中位數，陰影為 95% 信用區間；虛線為參考點（= 1）。', 7.4, 3, true);
     const F3 = fig(c, G.kobe(fit.yr, ts.BBmsy.map(v => v.mu), ts.FFmsy.map(v => v.mu), fit.kobe.stock, fit.kobe.harvest, 'Kobe 資源狀態圖'), `Kobe 圖（${fit.yr[0]}～${yl} 年）`, '灰點為最近年之事後抽樣分布；□ 為起始年，△ 為最近年。', 4.6, 4.4);
     const bbmu = ts.BBmsy.map(v => v.mu), bmin = fit.yr[bbmu.indexOf(U.min(bbmu))];
     let status = '<h3>【資源狀態（貝氏剩餘生產量模型）】</h3>' + P(`估計之 MSY 為 ${fsig(e.MSY.mu)} ${unit}（95% 信用區間 ${fsig(e.MSY.lci)}～${fsig(e.MSY.uci)}），環境負荷量 K 為 ${fsig(e.K.mu)} ${unit}，內在成長率 r 為 ${e.r.mu.toFixed(3)}（表 ${ET.n}）。`,
-      `B/Bmsy 於 ${bmin} 年達最低（${U.min(bbmu).toFixed(2)}），最近年（${yl} 年）之 B/Bmsy 中位數為 ${b.toFixed(2)}（${e['B_Bmsy.cur'].lci.toFixed(2)}～${e['B_Bmsy.cur'].uci.toFixed(2)}），F/Fmsy 為 ${fh.toFixed(2)}（${e['H_Hmsy.cur'].lci.toFixed(2)}～${e['H_Hmsy.cur'].uci.toFixed(2)}）（圖 ${F2.n}）。`,
-      `依此判斷，${z.text}（圖 ${F3.n}）。依事後分布，最近年位於綠區之機率為 ${fpct(pb.green)}、黃區 ${fpct(pb.yellow)}、橘區 ${fpct(pb.orange)}、紅區 ${fpct(pb.red)}。`) + ET.html + F2.html + F3.html;
+      `B/Bmsy 於 ${bmin} 年達最低（${U.min(bbmu).toFixed(2)}），最近年（${yl} 年）之 B/Bmsy 中位數為 ${b.toFixed(2)}（${e['B_Bmsy.cur'].lci.toFixed(2)}～${e['B_Bmsy.cur'].uci.toFixed(2)}），H/Hmsy 為 ${fh.toFixed(2)}（${e['H_Hmsy.cur'].lci.toFixed(2)}～${e['H_Hmsy.cur'].uci.toFixed(2)}）（圖 ${F2.n}）。`,
+      `${warning}${z.text}（圖 ${F3.n}）。依事後分布，最近年位於綠區之機率為 ${fpct(pb.green)}、黃區 ${fpct(pb.yellow)}、橘區 ${fpct(pb.orange)}、紅區 ${fpct(pb.red)}。`) + ET.html + F2.html + F3.html;
     let nfail = 0, fails = [];
     if (m.diag && m.diag.length) {
       nfail = m.diag.filter(d => d.判定 === '未通過').length; fails = m.diag.filter(d => d.判定 === '未通過').map(d => d.診斷項目);
@@ -190,36 +204,36 @@
       const DT = tab(c, m.diag, '模型診斷檢核表', '診斷標準依 Carvalho et al.（2021）等文獻。', true, fill);
       const FR = m.hc && m.hc.length > 1 ? fig(c, G.spmRetro(m.hc), `回溯分析（${m.hc.length - 1} 年）`, null, 7.4, 3.4, true) : { html: '', n: '{{F0}}' };
       status += '<h3>【模型診斷】</h3>' + P(`依 Carvalho et al.（2021）建議之診斷流程，就 MCMC 收斂、殘差隨機性、配適誤差${m.hc && m.hc.length > 1 ? `、回溯分析（Mohn's ρ；圖 ${FR.n}）及事後預測能力（MASE）` : ''}等項目逐項檢核（表 ${DT.n}）。`,
-        nfail === 0 ? '各項診斷均通過，模型結果可作為資源狀態判斷之依據。' : `其中 ${nfail} 項未通過（${fails.join('、')}），解讀資源狀態時應特別審慎，建議檢討指標選擇、先驗設定或模型結構後重新評估。`) + DT.html + FR.html;
+        nfail === 0 ? '已執行的檢核未見超標，仍需檢查資料代表性與模型假設。' : `其中 ${nfail} 項未通過（${esc(fails.join('、'))}），解讀資源狀態時應特別審慎，建議檢討指標選擇、先驗設定或模型結構後重新評估。`) + DT.html + FR.html;
     }
+    if (m.hc) status += P('回溯時逐次刪除末年漁獲、指標與標準誤，以截點內資料重新配適，再作一步預測。MASE 比較模型與沿用前一年觀測之平均絕對對數誤差，僅納入連續兩年有觀測的配對。');
     let proj = '', padv = '';
     const pj = m.prj;
     if (pj) {
       const yrs = pj.years.map(y => y + '年'), yend = String(pj.years[pj.years.length - 1]), kend = yrs[yrs.length - 1];
-      const FP = fig(c, G.projection(pj), `不同漁獲量情境下之 B/Bmsy 與 F/Fmsy 預測（至 ${yend} 年）`, '各線為各情境預測之中位數；圖例為相對於近 3 年平均漁獲量之變化率。', 7.4, 3.2, true);
+      const FP = fig(c, G.projection(pj), `不同漁獲量情境下之 B/Bmsy 與 H/Hmsy 預測（至 ${yend} 年）`, '各線為各情境預測之中位數；圖例為相對於近 3 年平均漁獲量之變化率。', 7.4, 3.2, true);
       const ny = yrs.length, st = ny <= 7 ? 1 : Math.ceil(ny / 6), show = []; for (let k = 0; k < ny; k += st) show.push(k); if (show[show.length - 1] !== ny - 1) show.push(ny - 1);
       const zc = v => v < 0.25 ? '#E06666' : v < 0.5 ? '#F6B26B' : v < 0.75 ? '#F6E27A' : '#93C47D';
       const rows = pj.P_green.map(r => { const o = { 漁獲量情境: r.漁獲量情境 }; show.forEach(k => o[yrs[k]] = fpct(r[yrs[k]])); return o; });
       const fill = pj.P_green.map(r => [null].concat(show.map(k => zc(r[yrs[k]]))));
-      const RT = tab(c, rows, '各漁獲量情境下資源健康（B ≥ Bmsy 且 F ≤ Fmsy）之機率（風險表）', '顏色：綠 ≥ 75%、黃 50–75%、橘 25–50%、紅 < 25%。', true, fill);
+      const RT = tab(c, rows, '各漁獲量情境下雙指標達標（B ≥ Bmsy 且 H ≤ Hmsy）之機率（風險表）', '顏色：綠 ≥ 75%、黃 50–75%、橘 25–50%、紅 < 25%。', true, fill);
       const fn = pj.P_green.map(r => r[kend]), i0 = pj.pct.findIndex(v => Math.abs(v) < 1e-9);
-      const ok = pj.pct.map((p, i) => i).filter(i => fn[i] >= 0.6), best = ok.length ? ok.reduce((a, i) => pj.pct[i] > pj.pct[a] ? i : a, ok[0]) : -1;
-      proj = P(`以事後分布，就近 3 年平均漁獲量（${fbig(pj.current)} ${unit}）之 ${pj.pct.map(sgn).join('、')} 等 ${pj.pct.length} 種漁獲量情境，進行 ${ny} 年之隨機預測（圖 ${FP.n}、表 ${RT.n}）。`,
-        i0 >= 0 ? `維持近 3 年平均漁獲量時，${yend} 年資源健康之機率為 ${fpct(fn[i0])}。` : '',
-        best >= 0 ? `在 ${yend} 年資源健康機率達 60% 以上之情境中，漁獲量最高者為 ${sgn(pj.pct[best])}（約 ${fbig(pj.levels[best])} ${unit}）。` : `所有情境於 ${yend} 年之資源健康機率均未達 60%。`) + FP.html + RT.html;
-      padv = best >= 0 ? `依將來預測，若將漁獲量控制在近 3 年平均之 ${sgn(pj.pct[best])}（約 ${fbig(pj.levels[best])} ${unit}）以下，${yend} 年資源健康之機率可維持在 60% 以上。`
-        : `將來預測顯示，即使在所評估之最低漁獲量情境下，${yend} 年資源健康機率仍未達 60%，宜考慮更大幅度之漁獲削減。`;
+      const floor = pj.P_floor.map(r => r[kend]);
+      const riskRows = pj.P_green.map((r,i) => ({ 漁獲量情境: r.漁獲量情境, 末年達標率: fpct(fn[i], 1), 累積觸及下限: fpct(floor[i], 1) }));
+      const FT = tab(c, riskRows, yend + ' 年達標率及截至該年曾觸及計算下限的比例',
+        '當遞推值低於或等於 0.001 K，模型啟用數值下限。比例高代表該情境需審慎解讀，不能當成滅絕機率。', true);
+      padv = (i0 >= 0 ? '若維持近 3 年平均漁獲量，' + yend + ' 年同時達標的模擬比例為 ' + fpct(fn[i0], 1) +
+        '，截至當年曾觸及計算下限的比例為 ' + fpct(floor[i0], 1) + '。' : '各情境結果詳見預測表。') +
+        '上述機率以模型結構與假設為條件，管理目標與可接受風險須另行審議。';
+      proj = P(warning, `以近 3 年平均漁獲量（${fsig(pj.current, 6)} ${unit}）為基準，模擬 ${pj.pct.length} 種固定漁獲量情境（${pj.pct.map(sgn).join('、')}），每情境使用 ${pj.nDraws} 組抽樣，預測 ${ny} 年（圖 ${FP.n}、表 ${RT.n}）。第一年年初生物量取決於末年實際漁獲。`, padv) + FP.html + RT.html + FT.html;
     }
-    const base = { green: '資源狀態良好，建議維持現行漁獲水準，並持續監測漁獲量與豐度指標之變化。', yellow: '資源量低於 Bmsy，建議採取使資源回復至 Bmsy 以上之措施，並避免漁撈壓力增加。',
-      orange: '目前漁撈壓力已超過 Fmsy，建議降低漁撈死亡使 F 不超過 Fmsy，以免資源下降至 Bmsy 以下。', red: '資源已呈過漁且過度漁撈仍在進行，建議儘速採取削減漁獲量或努力量之回復措施。' }[z.key] || '';
-    const dadv = nfail ? `惟模型診斷有 ${nfail} 項未通過（${fails.join('、')}），上述判斷之可信度有限，宜先改善模型後再據以研提管理措施。` : '';
-    const qadv = s.quick ? '本次為快速試算，正式評估應增加 MCMC 抽樣數並確認收斂。' : '';
+    const advice = warning || '請比對各指標的時空代表性，進行先驗、觀測誤差與生產函數的敏感度分析，再研議管理情境。';
     const refs = ['Winker, H., Carvalho, F. and Kapur, M. 2018. JABBA: Just Another Bayesian Biomass Assessment. Fish. Res., 204: 275-288.',
       'Carvalho, F., Winker, H., Courtney, D., Kapur, M., Kell, L., Cardinale, M., Schirripa, M., Kitakado, T., Yemane, D., Piner, K.R., Maunder, M.N., Taylor, I., Wetzel, C.R., Doering, K., Johnson, K.F. and Methot, R.D. 2021. A cookbook for using model diagnostics in integrated stock assessments. Fish. Res., 240: 105959.'];
     if (m.hc && m.hc.length > 1) refs.push('Hurtado-Ferro, F., Szuwalski, C.S., Valero, J.L., Anderson, S.C., Cunningham, C.J., Johnson, K.F., Licandeo, R., McGilliard, C.R., Monnahan, C.C., Muradian, M.L., Ono, K., Vert-Pre, K.A., Whitten, A.R. and Punt, A.E. 2015. Looking in the rear-view mirror: bias and retrospective patterns in integrated, age-structured stock assessment models. ICES J. Mar. Sci., 72: 99-110.',
       'Kell, L.T., Kimoto, A. and Kitakado, T. 2016. Evaluation of the prediction skill of stock assessment using hindcasting. Fish. Res., 183: 119-127.');
-    return { method, status, proj, zone: z, advice: `貝氏剩餘生產量模型評估結果顯示${z.text}（綠區機率 ${fpct(pb.green)}）。` + base + padv + dadv + qadv, refs,
-      name: `貝氏狀態空間剩餘生產量模型（JABBA 架構，${mlab} 型）`, sum: `貝氏剩餘生產量模型：${yl} 年 B/Bmsy = ${b.toFixed(2)}、F/Fmsy = ${fh.toFixed(2)}，${z.text}。`, projSum: padv };
+    return { method, status, proj, zone: z, advice, refs,
+      name: `貝氏狀態空間剩餘生產量模型（JABBA 架構，${mlab} 型）`, sum: `${warning}貝氏剩餘生產量模型：${yl} 年 B/Bmsy = ${b.toFixed(2)}、H/Hmsy = ${fh.toFixed(2)}，${z.text}。`, projSum: padv };
   }
 
   // ---------------------------------------------------------------- CSS
@@ -266,8 +280,8 @@ table.sum th { width: 24%; text-align: center; font-weight: 400; } table.sum td 
    * @param opt  報告設定；mods {cp, lf, cm, spm}；catchData {year, catch} | null；demo 是否為範例資料
    */
   R.build = async function (opt, mods, catchData, demo, onProgress) {
-    const c = ctx(), unit = blank(opt.unit) ? '公噸' : opt.unit, sp = blank(opt.species) ? '（魚種名稱）' : opt.species, area = opt.area || '';
-    const yr = opt.year || new Date().getFullYear(), S = {};
+    const c = ctx(), unit = blank(opt.unit) ? '公噸' : esc(opt.unit), sp = blank(opt.species) ? '（魚種名稱）' : opt.species, area = opt.area || '';
+    const yr = Number(opt.year) || Number(U.twDate().slice(0, 4)), S = {};
     if (mods.cp) S.cp = secCpue(c, mods.cp);
     const C = catchData && catchData.year.length >= 2 ? secCatch(c, catchData.year, catchData.catch, unit) : null;
     if (mods.lf) S.lf = secLfq(c, mods.lf);
@@ -289,7 +303,7 @@ table.sum th { width: 24%; text-align: center; font-weight: 400; } table.sum td 
     const analysis = list.map(x => x.method || '').join(''), status = list.map(x => x.status || '').join('');
     let body = (demo ? '<div class="wm">範例資料（模擬）</div><div class="notice">本報告使用系統內附之範例資料（模擬資料，非真實漁業資料），僅供操作示範，不得作為資源評估結論。</div>' : '') +
       `<div class="title"><h1>${esc(sp)}${area ? `<span class="area">${esc(area)}</span>` : ''}</h1>${sub ? `<div class="sub">（${sub}）</div>` : ''}` +
-      `<div class="meta">報告產製日期：${new Date().toISOString().slice(0, 10)}　｜　${esc(FS.APP_NAME)} ${esc(FS.APP_VERSION)}　｜　農業部水產試驗所 AI應用小組</div></div><div class="cols">` +
+      `<div class="meta">報告產製日期：${U.twDate()}　｜　${esc(FS.APP_NAME)} ${esc(FS.APP_VERSION)}　｜　農業部水產試驗所 AI應用小組</div></div><div class="cols">` +
       (blank(opt.agency) ? '' : `<h2>管理及相關機關</h2><div class="agency">${para(opt.agency)}</div>`) +
       sec('最近動態', blank(opt.recent) ? autoRecent : para(opt.recent)) + sec('利用及用途', para(opt.use)) + sec('漁業概要', para(opt.fishery) + (C ? C.html : '')) +
       sec('生物學特性', para(opt.bio) + (S.lf ? S.lf.bio : '')) + (blank(analysis) && blank(status) ? '' : '<h2>資源狀態</h2>' + analysis + status) +
@@ -301,11 +315,11 @@ table.sum th { width: 24%; text-align: center; font-weight: 400; } table.sum td 
     for (let k = 0; k < c.jobs.length; k++) {
       const j = c.jobs[k];
       const lay = Object.assign({}, j.spec.layout, { width: j.w, height: j.h });
-      try { imgs[j.id] = await root.Plotly.toImage({ data: j.spec.data, layout: lay }, { format: 'png', width: j.w, height: j.h, scale: 2.2 }); } catch (e) { imgs[j.id] = ''; }
+      try { imgs[j.id] = await root.Plotly.toImage({ data: j.spec.data, layout: lay }, { format: 'png', width: j.w, height: j.h, scale: 2.2 }); } catch (e) { throw new Error('無法產生第 ' + (k + 1) + ' 張報告圖表，請重試。'); }
       if (onProgress) onProgress((k + 1) / c.jobs.length);
     }
     body = body.replace(/<img data-id="(img\d+)" alt="">/g, (_, id) => `<img src="${imgs[id] || ''}" alt="">`);
-    const hl = `${yr} 年度　漁業資源評估報告`, hr = [sp, area].filter(Boolean).join('　').replace(/"/g, "'"), foot = `© ${yr} 農業部水產試驗所 AI應用小組`;
+    const hl = `${yr} 年度　漁業資源評估報告`, hr = [sp, area].filter(Boolean).join('　').replace(/[<>\\"\r\n]/g, ' '), foot = `© ${yr} 農業部水產試驗所 AI應用小組`;
     return renumber(`<!DOCTYPE html><html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(sp)} 資源評估報告</title><style>${css(hl, hr, foot)}</style></head><body>` +
       `<div class="toolbar"><button onclick="window.print()">列印／另存為 PDF</button><span>於列印對話框選擇「另存為 PDF」，紙張 A4；建議使用 Microsoft Edge 或 Google Chrome，並勾選「背景圖形」。</span></div>` +
       `<div class="sheet">${body}</div></body></html>`);
